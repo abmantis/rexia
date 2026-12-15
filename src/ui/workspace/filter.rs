@@ -103,6 +103,9 @@ impl Workspace {
 
     /// `client.sidebar.filter.focus`: show the sessions sidebar and type into its filter.
     pub fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.settings.interface.sidebar_filter {
+            return;
+        }
         if self.settings.interface.activity_view {
             self.settings.interface.activity_view = false;
             self.save_settings();

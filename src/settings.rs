@@ -523,6 +523,8 @@ pub struct InterfaceSettings {
     pub sidebar_gesture: SidebarGesture,
     /// Spread or pinch over a pane to zoom or restore it, and swipe for the sidebar.
     pub trackpad_gestures: bool,
+    /// Show the tab filter search bar in the sidebar.
+    pub sidebar_filter: bool,
     pub tab_icon_color: TabIconColor,
     /// Legacy preference retained for config compatibility; shell icons now follow their pane.
     pub shell_icon_theme: ShellIconTheme,
@@ -575,6 +577,7 @@ impl Default for InterfaceSettings {
             sidebar_indent: 0.,
             sidebar_gesture: SidebarGesture::Swipe,
             trackpad_gestures: true,
+            sidebar_filter: true,
             tab_icon_color: TabIconColor::Always,
             shell_icon_theme: ShellIconTheme::Default,
             tab_icons: 3,

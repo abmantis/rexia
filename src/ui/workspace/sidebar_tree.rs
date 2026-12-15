@@ -32,7 +32,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let interface = &self.settings.interface;
-        let filtering = !self.filter.query.trim().is_empty();
+        let filtering = interface.sidebar_filter && !self.filter.query.trim().is_empty();
         if self.sidebar_horizontal() {
             let body = if interface.activity_view {
                 self.render_sidebar_activity(false, theme, cx)
