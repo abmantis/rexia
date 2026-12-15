@@ -219,9 +219,6 @@ impl Workspace {
             .when(self.settings.interface.sidebar_filter, |d| {
                 d.child(div().flex_1().min_w_0().child(self.render_filter_field()))
             })
-            .when(!self.settings.interface.sidebar_filter, |d| {
-                d.child(div().flex_1())
-            })
             .when(cfg!(debug_assertions), |d| {
                 d.child(
                     div()
