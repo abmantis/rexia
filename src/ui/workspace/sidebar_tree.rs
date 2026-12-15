@@ -51,7 +51,7 @@ impl Workspace {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(220.))
+                        .when(interface.sidebar_filter, |d| d.w(px(220.)))
                         .child(self.render_sessions_header(theme, cx)),
                 )
                 .child(self.sidebar_scroll("sidebar-sessions", div().child(body), theme, cx))
