@@ -622,11 +622,13 @@ impl InterfaceSettings {
         unit_opacity(self.sidebar_opacity)
     }
 
-    /// Choose how the sidebar shows; a behavior other than Always is also what the shortcut
-    /// goes back to.
+    /// Choose how the sidebar shows. Always turns on one that was toggled off; any other
+    /// behavior is also what the shortcut goes back to.
     pub fn set_sidebar_behavior(&mut self, behavior: SidebarBehavior) {
         self.sidebar_behavior = behavior;
-        if behavior != SidebarBehavior::Always {
+        if behavior == SidebarBehavior::Always {
+            self.sidebar = true;
+        } else {
             self.sidebar_toggle_behavior = behavior;
         }
     }
@@ -1116,6 +1118,18 @@ mod tests {
         interface.toggle_sidebar_behavior();
         assert_eq!(interface.sidebar_behavior, SidebarBehavior::Always);
         assert_eq!(interface.sidebar_toggle_behavior, SidebarBehavior::Hover);
+    }
+
+    #[test]
+    fn choosing_always_shows_a_sidebar_that_was_toggled_off() {
+        let mut interface = InterfaceSettings {
+            sidebar: false,
+            ..Default::default()
+        };
+        interface.set_sidebar_behavior(SidebarBehavior::Hover);
+        assert!(!interface.sidebar);
+        interface.set_sidebar_behavior(SidebarBehavior::Always);
+        assert!(interface.sidebar);
     }
 
     #[test]
