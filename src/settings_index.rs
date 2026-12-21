@@ -149,6 +149,11 @@ const NAMES: &[(&str, &str, &str)] = &[
     ("interface.tab_icons", "tab-icons", "Show tab icons"),
     ("interface.sidebar", "sidebar", "Show sidebar"),
     (
+        "interface.sidebar_filter",
+        "sidebar-filter",
+        "Show tab filter",
+    ),
+    (
         "interface.sidebar_text_size",
         "sidebar-text-size",
         "Sidebar text size",

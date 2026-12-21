@@ -1578,6 +1578,15 @@ impl Workspace {
                         ]),
                         SidebarBehavior::Hidden => {}
                     }
+                    rows.push(self.toggle_row(
+                        "sidebar-filter",
+                        "Show tab filter",
+                        "Show the search bar for filtering sessions and tabs.",
+                        |s| s.interface.sidebar_filter,
+                        |s, v| s.interface.sidebar_filter = v,
+                        theme,
+                        cx,
+                    ));
                     rows.extend([
                     self.slider_row(
                 "sidebar-opacity",

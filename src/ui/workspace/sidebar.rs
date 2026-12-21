@@ -216,7 +216,9 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(4.))
-            .child(div().flex_1().min_w_0().child(self.render_filter_field()))
+            .when(self.settings.interface.sidebar_filter, |d| {
+                d.child(div().flex_1().min_w_0().child(self.render_filter_field()))
+            })
             .when(cfg!(debug_assertions), |d| {
                 d.child(
                     div()
