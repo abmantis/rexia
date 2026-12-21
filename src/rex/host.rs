@@ -609,6 +609,32 @@ impl HostHandle {
             .get(block_id)
             .cloned()
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(block: &str, frame: Frame) -> (Self, PaneHandle) {
+        let (pane_tx, _pane_rx) = flume::unbounded();
+        let pane = PaneHandle {
+            model: Arc::new(Mutex::new(PaneModel {
+                frame: Some(Arc::new(frame)),
+                status: PaneStatus::Live,
+                revision: 1,
+                ..Default::default()
+            })),
+            commands: pane_tx,
+        };
+        let mut model = HostModel::default();
+        model.panes.insert(block.to_owned(), pane.clone());
+        let (commands, _rx) = flume::unbounded();
+        let (_wake_tx, wake) = flume::bounded(1);
+        let host = Self {
+            endpoint: Endpoint::Unix(String::new()),
+            model: Arc::new(Mutex::new(model)),
+            commands,
+            wake,
+            frames: FrameChanges::default(),
+        };
+        (host, pane)
+    }
 }
 
 impl Drop for HostHandle {

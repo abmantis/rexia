@@ -59,17 +59,17 @@ impl PartialEq for BandContent {
     }
 }
 
-#[derive(Default)]
 pub(super) struct RowBand {
-    content: Option<BandContent>,
+    content: BandContent,
 }
 
 impl RowBand {
-    pub fn set(&mut self, content: BandContent, cx: &mut Context<Self>) {
-        if self.content.as_ref() != Some(&content) {
-            self.content = Some(content);
-            cx.notify();
-        }
+    pub fn new(content: BandContent) -> Self {
+        Self { content }
+    }
+
+    pub fn matches(&self, content: &BandContent) -> bool {
+        &self.content == content
     }
 }
 
@@ -79,7 +79,6 @@ impl Render for RowBand {
         canvas(
             |_, _, _| {},
             move |bounds, (), window, cx| {
-                let Some(content) = content else { return };
                 let cell = content.cell;
                 let row_at = |index: usize| {
                     point(
