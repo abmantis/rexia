@@ -881,7 +881,8 @@ impl TerminalPane {
             .map(|shape| (shape, self.blinking, self.blink_on || !self.blinking))
     }
 
-    /// `frame`'s rows as cached bands, each told what it draws now.
+    /// `frame`'s rows as cached bands; a band whose rows or style changed gets a fresh view
+    /// so GPUI paints it on this frame rather than replaying its previous cache.
     #[allow(clippy::too_many_arguments)]
     fn band_views(
         &mut self,
@@ -894,42 +895,52 @@ impl TerminalPane {
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
         let count = frame.lines.len().div_ceil(BAND);
-        self.bands
-            .resize_with(count, || cx.new(|_| RowBand::default()));
+        self.bands.truncate(count);
         let rounded = self.selection.rounded;
         let row = |index: usize| frame.lines.get(index).cloned();
-        frame
-            .lines
-            .chunks(BAND)
-            .zip(&self.bands)
-            .enumerate()
-            .map(|(band, (rows, view))| {
-                let first = band * BAND;
-                let selected = frame.has_selection
-                    && rows
-                        .iter()
-                        .any(|cells| cells.iter().any(|c| c.has(flags::SELECTED)));
-                let neighbors = if selected && rounded {
-                    [first.checked_sub(1).and_then(row), row(first + rows.len())]
+        let mut views = Vec::with_capacity(count);
+        for (band, rows) in frame.lines.chunks(BAND).enumerate() {
+            let first = band * BAND;
+            let selected = frame.has_selection
+                && rows
+                    .iter()
+                    .any(|cells| cells.iter().any(|c| c.has(flags::SELECTED)));
+            let neighbors = if selected && rounded {
+                [first.checked_sub(1).and_then(row), row(first + rows.len())]
+            } else {
+                [None, None]
+            };
+            let content = BandContent {
+                rows: rows.to_vec(),
+                neighbors,
+                look,
+                font: font.clone(),
+                font_size,
+                cell,
+                rounded,
+                shine: shine.filter(|_| selected),
+            };
+            let unchanged = self
+                .bands
+                .get(band)
+                .is_some_and(|view| view.read(cx).matches(&content));
+            let view = if unchanged {
+                self.bands[band].clone()
+            } else {
+                let fresh = cx.new(|_| RowBand::new(content));
+                if let Some(slot) = self.bands.get_mut(band) {
+                    *slot = fresh.clone();
                 } else {
-                    [None, None]
-                };
-                let content = BandContent {
-                    rows: rows.to_vec(),
-                    neighbors,
-                    look,
-                    font: font.clone(),
-                    font_size,
-                    cell,
-                    rounded,
-                    shine: shine.filter(|_| selected),
-                };
-                view.update(cx, |view, cx| view.set(content, cx));
-                view.clone()
-                    .cached(gpui::StyleRefinement::default().size_full())
-                    .into_any_element()
-            })
-            .collect()
+                    self.bands.push(fresh.clone());
+                }
+                fresh
+            };
+            views.push(
+                view.cached(gpui::StyleRefinement::default().size_full())
+                    .into_any_element(),
+            );
+        }
+        views
     }
 
     pub fn set_font(&mut self, font: TerminalFont, cx: &mut Context<Self>) {
@@ -2950,5 +2961,76 @@ mod tests {
                 assert_eq!(background_opacity(0xe37a1c, default, opacity), 1.);
             }
         }
+    }
+
+    #[test]
+    fn row_band_paints_updated_character_on_the_same_frame() {
+        let mut app = gpui::HeadlessAppContext::with_platform(
+            Arc::new(gpui_wgpu::CosmicTextSystem::new("DM Sans")),
+            Arc::new(crate::ui::icons::Assets),
+            gpui_platform::current_headless_renderer,
+        );
+        app.update(|cx| cx.set_global(Theme::from_noctalia(&Default::default())));
+
+        let blank = [None; 6];
+        let rows = [&blank[..]; 20];
+        let mut frame1 = frame_with(&rows, false);
+        row_mut(&mut frame1, 0)[0].text = "a".into();
+        row_mut(&mut frame1, 0)[1].text = "b".into();
+        let kept_band_rows: Vec<_> = frame1.lines[BAND..].to_vec();
+        let (host, pane_handle) = crate::rex::host::HostHandle::for_test("b1", frame1);
+        let font = crate::ui::fonts::default_terminal_font();
+        let pane = app.update(|cx| {
+            cx.new(|cx| TerminalPane::new(host.clone(), "s1".into(), "b1".into(), font, cx))
+        });
+        let pane_view = pane.clone();
+        let window = app
+            .open_window(size(px(240.), px(400.)), move |_, _| pane_view)
+            .unwrap();
+        // Draw once to populate band caches, then draw a steady-state frame so no band
+        // carries a pending dirty flag into the frame that changes row 0.
+        let _ = app.capture_screenshot(window.into()).unwrap();
+        app.update(|cx| pane.update(cx, |_, cx| cx.notify()));
+        let before = app.capture_screenshot(window.into()).unwrap();
+        let band_ids = |app: &mut gpui::HeadlessAppContext| -> Vec<_> {
+            app.update(|cx| {
+                pane.read(cx)
+                    .bands
+                    .iter()
+                    .map(gpui::Entity::entity_id)
+                    .collect()
+            })
+        };
+        let before_bands = band_ids(&mut app);
+        assert_eq!(before_bands.len(), 2);
+
+        // Type 'c' on row 0 while band 1 shares the same Arc<[Cell]> rows.
+        // Notify only TerminalPane (as Workspace::show_frames does), then capture one frame.
+        let mut frame2 = frame_with(&rows, false);
+        row_mut(&mut frame2, 0)[0].text = "a".into();
+        row_mut(&mut frame2, 0)[1].text = "b".into();
+        row_mut(&mut frame2, 0)[2].text = "c".into();
+        frame2.lines[BAND..].clone_from_slice(&kept_band_rows);
+        pane_handle.set_frame(frame2);
+        app.update(|cx| {
+            pane.update(cx, |pane, cx| {
+                assert!(pane.changed());
+                cx.notify();
+            });
+        });
+        let after = app.capture_screenshot(window.into()).unwrap();
+        let after_bands = band_ids(&mut app);
+        assert_ne!(
+            before_bands[0], after_bands[0],
+            "changed band should get a fresh cached view"
+        );
+        assert_eq!(
+            before_bands[1], after_bands[1],
+            "unchanged band should keep its cached view"
+        );
+        assert!(
+            before.pixels().ne(after.pixels()),
+            "updated row band must paint on the first frame after TerminalPane is notified"
+        );
     }
 }

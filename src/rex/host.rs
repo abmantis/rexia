@@ -353,6 +353,13 @@ impl PaneHandle {
         self.send(build(reply));
         answer.await.ok()
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_frame(&self, frame: Frame) {
+        let mut model = self.model.lock().expect("pane model");
+        model.frame = Some(Arc::new(frame));
+        model.revision += 1;
+    }
 }
 
 pub const TRANSFER_WINDOW_REVISION: u32 = 22;
@@ -608,6 +615,32 @@ impl HostHandle {
             .panes
             .get(block_id)
             .cloned()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(block: &str, frame: Frame) -> (Self, PaneHandle) {
+        let (pane_tx, _pane_rx) = flume::unbounded();
+        let pane = PaneHandle {
+            model: Arc::new(Mutex::new(PaneModel {
+                frame: Some(Arc::new(frame)),
+                status: PaneStatus::Live,
+                revision: 1,
+                ..Default::default()
+            })),
+            commands: pane_tx,
+        };
+        let mut model = HostModel::default();
+        model.panes.insert(block.to_owned(), pane.clone());
+        let (commands, _rx) = flume::unbounded();
+        let (_wake_tx, wake) = flume::bounded(1);
+        let host = Self {
+            endpoint: Endpoint::Unix(String::new()),
+            model: Arc::new(Mutex::new(model)),
+            commands,
+            wake,
+            frames: FrameChanges::default(),
+        };
+        (host, pane)
     }
 }
 

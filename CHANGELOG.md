@@ -7,6 +7,11 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Typing into a terminal shows the last character typed right away, instead of
+  waiting for the next redraw while the cursor moved ahead.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added
