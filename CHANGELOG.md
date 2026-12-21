@@ -7,6 +7,11 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Settings › Interface › Sidebar › Show tab filter: turn it off to hide the
+  sidebar's filter field. Its shortcut then does nothing. It's on by default.
+
 ### Fixed
 
 - Typing into a terminal shows the last character typed right away, instead of

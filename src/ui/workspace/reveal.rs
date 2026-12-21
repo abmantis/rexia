@@ -141,7 +141,7 @@ impl Workspace {
             || self.host_filter_open
             || self.moving.is_some()
             || self.context_menu.is_some()
-            || !self.filter.query.trim().is_empty()
+            || (self.settings.interface.sidebar_filter && !self.filter.query.trim().is_empty())
             || self
                 .reveal
                 .until
