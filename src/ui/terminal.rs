@@ -2987,14 +2987,21 @@ mod tests {
         let window = app
             .open_window(size(px(240.), px(400.)), move |_, _| pane_view)
             .unwrap();
+        // Draw once to populate band caches, then draw a steady-state frame so no band
+        // carries a pending dirty flag into the frame that changes row 0.
+        let _ = app.capture_screenshot(window.into()).unwrap();
+        app.update(|cx| pane.update(cx, |_, cx| cx.notify()));
         let before = app.capture_screenshot(window.into()).unwrap();
-        let before_bands: Vec<_> = app.update(|cx| {
-            pane.read(cx)
-                .bands
-                .iter()
-                .map(gpui::Entity::entity_id)
-                .collect()
-        });
+        let band_ids = |app: &mut gpui::HeadlessAppContext| -> Vec<_> {
+            app.update(|cx| {
+                pane.read(cx)
+                    .bands
+                    .iter()
+                    .map(gpui::Entity::entity_id)
+                    .collect()
+            })
+        };
+        let before_bands = band_ids(&mut app);
         assert_eq!(before_bands.len(), 2);
 
         // Type 'c' on row 0 while band 1 shares the same Arc<[Cell]> rows.
@@ -3004,11 +3011,7 @@ mod tests {
         row_mut(&mut frame2, 0)[1].text = "b".into();
         row_mut(&mut frame2, 0)[2].text = "c".into();
         frame2.lines[BAND..].clone_from_slice(&kept_band_rows);
-        {
-            let mut model = pane_handle.model.lock().expect("pane model");
-            model.frame = Some(Arc::new(frame2));
-            model.revision += 1;
-        }
+        pane_handle.set_frame(frame2);
         app.update(|cx| {
             pane.update(cx, |pane, cx| {
                 assert!(pane.changed());
@@ -3016,13 +3019,7 @@ mod tests {
             });
         });
         let after = app.capture_screenshot(window.into()).unwrap();
-        let after_bands: Vec<_> = app.update(|cx| {
-            pane.read(cx)
-                .bands
-                .iter()
-                .map(gpui::Entity::entity_id)
-                .collect()
-        });
+        let after_bands = band_ids(&mut app);
         assert_ne!(
             before_bands[0], after_bands[0],
             "changed band should get a fresh cached view"

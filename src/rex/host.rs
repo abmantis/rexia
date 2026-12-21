@@ -353,6 +353,13 @@ impl PaneHandle {
         self.send(build(reply));
         answer.await.ok()
     }
+
+    #[cfg(test)]
+    pub(crate) fn set_frame(&self, frame: Frame) {
+        let mut model = self.model.lock().expect("pane model");
+        model.frame = Some(Arc::new(frame));
+        model.revision += 1;
+    }
 }
 
 pub const TRANSFER_WINDOW_REVISION: u32 = 22;
