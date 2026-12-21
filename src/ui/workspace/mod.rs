@@ -468,6 +468,18 @@ impl Workspace {
             None
         };
 
+        // A window coming to the front shows what it held back at once. This runs outside
+        // a draw: views notified during one replay their cache until something else redraws.
+        cx.observe_window_activation(window, |ws, window, cx| {
+            ws.window_active = window.is_window_active();
+            if ws.window_active && !ws.held_frames.is_empty() {
+                ws.frame_flush = None;
+                let held = std::mem::take(&mut ws.held_frames);
+                ws.show_frames(held, cx);
+            }
+        })
+        .detach();
+
         let filter = filter::TabFilter::new(window, cx);
         let workspace = cx.entity();
         let sidebar_view = cx.new(|cx| sidebar_view::SidebarView::new(&workspace, cx));
@@ -2648,12 +2660,6 @@ impl Render for Workspace {
             .detach();
         }
         self.window_active = window.is_window_active();
-        // A window coming to the front shows what it held back at once.
-        if self.window_active && !self.held_frames.is_empty() {
-            self.frame_flush = None;
-            let held = std::mem::take(&mut self.held_frames);
-            self.show_frames(held, cx);
-        }
         if self.status_motion(cx).moving() {
             self.keep_status_moving(cx);
         }
