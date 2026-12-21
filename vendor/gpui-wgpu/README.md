@@ -13,10 +13,11 @@ encoding. The quad itself is never drawn.
 
 `src/backdrop_blur.rs` and `src/shaders_backdrop_blur.wgsl` add a backdrop blur
 the same way: a quad whose border color is `backdrop_blur_marker()` asks for
-what's drawn under it to be blurred, within its corner radius, with the dual
+what's drawn under it to be blurred, within its corners, with the dual
 Kawase blur compositors use. `set_backdrop_blur_style` sets the passes, offset,
 noise and color adjustments, from the compositor's own settings; with none set,
-nothing is blurred. rexia uses it behind its translucent floating sidebar.
+nothing is blurred. rexia uses it behind its translucent floating sidebar,
+tab strip and pane headers. A frame can have several.
 
 `src/wgpu_renderer.rs` changes:
 

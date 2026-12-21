@@ -302,18 +302,23 @@ fn only_backgrounds_follow_pane_and_window_focus() {
     settings(&mut h, |s| {
         s.interface.pane_headers = rexia::settings::PaneHeaders::Hover
     });
-    let header_base = h.cx.update(|cx| {
-        u32::from(gpui::Rgba::from(
-            rexia::ui::theme::Theme::get(cx).background,
-        )) >> 8
-    });
-    background(pixel(&mut h, header), header_base, 0.5);
+    // On hover, the terminal has the header's row until the pointer comes near.
+    background(pixel(&mut h, header), 0x0000ff, 1.);
     h.input(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
         position: header,
         pressed_button: None,
         modifiers: Default::default(),
     }));
-    background(pixel(&mut h, header), 0x0000ff, 1.);
+    assert!(h.workspace(|ws| ws.header_shown(&first)));
+    // It floats on the sidebar's surface rather than taking the program's color.
+    settings(&mut h, |s| s.interface.sidebar_opacity = 1.);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    h.pump();
+    let floating = pixel(&mut h, header);
+    assert!(
+        floating[2] < 250,
+        "the floating header covers it: {floating:?}"
+    );
 
     for setting in [
         "interface.active_pane_opacity",

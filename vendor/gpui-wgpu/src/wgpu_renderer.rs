@@ -1531,7 +1531,7 @@ impl WgpuRendererCore {
         frame: Option<&wgpu::Texture>,
         clear_color: wgpu::Color,
     ) -> Result<wgpu::SubmissionIndex> {
-        let (mut warped, mut blurred) = (false, false);
+        let mut warped = false;
         let mut instance_offset = 0;
         let instance_bindings = self
             .write_instances(scene, &mut instance_offset)
@@ -1575,8 +1575,8 @@ impl WgpuRendererCore {
             for batch in scene.batches() {
                 match batch {
                     // A backdrop warp or blur rides on a marked quad: the quads before it
-                    // draw, then what's under it is copied and drawn back changed. One of
-                    // each per frame, since each shares its uniform.
+                    // draw, then what's under it is copied and drawn back changed. Only
+                    // one warp per frame, since warps share a uniform.
                     PrimitiveBatch::Quads(range) => {
                         let mut start = range.start;
                         for index in range.clone() {
@@ -1594,7 +1594,6 @@ impl WgpuRendererCore {
                             );
                             start = index + 1;
                             let warp = warp.filter(|_| !warped);
-                            let blur = blur.filter(|_| !blurred);
                             let Some(frame) = frame.filter(|_| warp.is_some() || blur.is_some())
                             else {
                                 continue;
@@ -1619,7 +1618,6 @@ impl WgpuRendererCore {
                                 );
                             }
                             if let Some(request) = blur {
-                                blurred = true;
                                 backdrop_blur.apply(
                                     device,
                                     queue,

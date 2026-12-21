@@ -1703,7 +1703,7 @@ impl Workspace {
                     self.choice_row(
                 "pane-headers",
                 "Pane headers",
-                "",
+                "On hover, a header floats over its pane when the pointer comes near the pane's top.",
                 &[
                     (PaneHeaders::Always, "Always"),
                     (PaneHeaders::Hover, "On hover"),

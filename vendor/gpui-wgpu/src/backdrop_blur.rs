@@ -1,12 +1,13 @@
 //! Backdrop blur, a rexia addition: a quad painted with `backdrop_blur_marker()` asks the
-//! renderer to blur what's already drawn under it, clipped to the quad's top left corner
-//! radius, as the compositor blurs what's behind a translucent window. The marker's alpha,
-//! which GPUI scales by the element's opacity, is how much of the blur shows, so the blur
-//! fades with whatever fades over it. How it blurs is the
-//! style set with `set_backdrop_blur_style`, the same for every window: the compositor's
-//! dual Kawase passes and offset, then its noise, saturation, brightness and contrast.
-//! Like the warp, the request rides on an ordinary quad that's never drawn; with no style
-//! set, or where the frame can't be copied, nothing is blurred.
+//! renderer to blur what's already drawn under it, as the compositor blurs what's behind a
+//! translucent window. It's clipped to the quad's corners: the top left radius rounds the
+//! top two, and the bottom left the bottom two. The marker's alpha, which GPUI scales by
+//! the element's opacity, is how much of the blur shows, so the blur fades with whatever
+//! fades over it. How it blurs is the style set with `set_backdrop_blur_style`, the same
+//! for every window: the compositor's dual Kawase passes and offset, then its noise,
+//! saturation, brightness and contrast. Like the warp, the request rides on an ordinary
+//! quad that's never drawn; with no style set, or where the frame can't be copied, nothing
+//! is blurred.
 use crate::backdrop_warp::MARKER_SATURATION;
 use bytemuck::{Pod, Zeroable};
 use gpui::{Hsla, Quad};
@@ -16,6 +17,8 @@ use std::{num::NonZeroU64, sync::RwLock};
 const MARKER_HUE: f32 = 0.414_214;
 /// More passes than this blur nothing further a window would notice, and cost more.
 const MAX_PASSES: u32 = 8;
+/// How many blurs' working textures are kept between frames.
+const MAX_KEPT: usize = 4;
 
 /// How the compositor blurs, for backdrop blurs to match.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +62,7 @@ pub(crate) struct Request {
     width: f32,
     height: f32,
     radius: f32,
+    bottom_radius: f32,
     amount: f32,
 }
 
@@ -75,6 +79,7 @@ impl Request {
             width: bounds.size.width.0,
             height: bounds.size.height.0,
             radius: quad.corner_radii.top_left.0,
+            bottom_radius: quad.corner_radii.bottom_left.0,
             amount: color.a,
         })
     }
@@ -101,7 +106,8 @@ struct Uniform {
     brightness: f32,
     contrast: f32,
     amount: f32,
-    _pad: [f32; 3],
+    bottom_radius: f32,
+    _pad: [f32; 2],
 }
 
 /// The textures one blur works in: the copy, then each halving.
@@ -119,8 +125,9 @@ pub(crate) struct BackdropBlur {
     composite: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    uniform: wgpu::Buffer,
-    levels: Option<Levels>,
+    /// The working textures of the blurs drawn lately, newest last: a frame can have a
+    /// few, each its own size.
+    levels: Vec<Levels>,
     format: wgpu::TextureFormat,
 }
 
@@ -215,31 +222,27 @@ impl BackdropBlur {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("backdrop_blur_uniform"),
-            size: std::mem::size_of::<Uniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         Self {
             down,
             up,
             composite,
             layout,
             sampler,
-            uniform,
-            levels: None,
+            levels: Vec::new(),
             format,
         }
     }
 
-    /// Make the copy and its halvings for a region `size` blurred in `passes`.
+    /// Put the copy and its halvings for a region `size` blurred in `passes` last, made anew
+    /// unless they're kept. Blurs of one size share them, as each ends before the next.
     fn prepare_levels(&mut self, device: &wgpu::Device, size: (u32, u32), passes: u32) {
-        let current = self
+        let kept = self
             .levels
-            .as_ref()
-            .is_some_and(|l| l.size == size && l.passes == passes);
-        if !current {
+            .iter()
+            .position(|l| l.size == size && l.passes == passes);
+        let levels = if let Some(index) = kept {
+            self.levels.remove(index)
+        } else {
             let texture = |level: u32, usage: wgpu::TextureUsages| {
                 device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("backdrop_blur_level"),
@@ -262,17 +265,20 @@ impl BackdropBlur {
                 let texture = texture(level, wgpu::TextureUsages::RENDER_ATTACHMENT);
                 views.push(texture.create_view(&wgpu::TextureViewDescriptor::default()));
             }
-            self.levels = Some(Levels {
+            Levels {
                 size,
                 passes,
                 views,
                 copy,
-            });
+            }
+        };
+        if self.levels.len() >= MAX_KEPT {
+            self.levels.remove(0);
         }
+        self.levels.push(levels);
     }
 
-    /// Blur the region `request` covers in `frame`. Call it between render passes; one
-    /// blur per frame, since passes share a uniform.
+    /// Blur the region `request` covers in `frame`. Call it between render passes.
     pub(crate) fn apply(
         &mut self,
         device: &wgpu::Device,
@@ -305,14 +311,22 @@ impl BackdropBlur {
             brightness: style.brightness,
             contrast: style.contrast,
             amount: request.amount,
-            _pad: [0.; 3],
+            bottom_radius: request.bottom_radius,
+            _pad: [0.; 2],
         };
-        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        // Each blur has its own: writes to a shared one would all land before any is drawn.
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("backdrop_blur_uniform"),
+            size: std::mem::size_of::<Uniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buffer, 0, bytemuck::bytes_of(&uniform));
         self.prepare_levels(device, (width, height), passes);
-        let Some(levels) = &self.levels else {
+        let Some(levels) = self.levels.last() else {
             return;
         };
-        let (layout, sampler, uniform) = (&self.layout, &self.sampler, &self.uniform);
+        let (layout, sampler, uniform) = (&self.layout, &self.sampler, &buffer);
         let sharp = &levels.views[0];
         let bind = |view: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {

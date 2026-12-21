@@ -236,7 +236,7 @@ impl Workspace {
             .top(area.top())
             .left(area.left())
             .w(area.size.width)
-            .children(self.backdrop_blur(px(0.)))
+            .children(self.backdrop_blur(Default::default()))
             .child(surface);
         let Some(slide) = self.reveal.strip_slide.filter(Slide::running) else {
             return strip.into_any_element();

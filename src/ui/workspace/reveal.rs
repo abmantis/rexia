@@ -1,10 +1,9 @@
 //! When the sidebar shows, along whichever edge it lies: always, beside the panes; when the
 //! pointer comes near that edge, floating over the panes, with a glow on the edge that swells
-//! toward the pointer as it approaches; or only after Reveal Sidebar. Pane headers can be
-//! revealed the same way.
-use super::{Workspace, edge_glow::EdgeGlow, motion};
+//! toward the pointer as it approaches; or only after Reveal Sidebar.
+use super::{Workspace, edge_glow::EdgeGlow, header_reveal::HeaderReveal, motion};
 use crate::{
-    settings::{PaneHeaders, SidebarBehavior, SidebarEdge},
+    settings::{SidebarBehavior, SidebarEdge},
     ui::theme::Theme,
 };
 use gpui::{
@@ -13,7 +12,7 @@ use gpui::{
 };
 use std::time::{Duration, Instant};
 
-/// How long a revealed sidebar or pane header stays without the pointer on it.
+/// How long a revealed sidebar stays without the pointer on it.
 const REVEAL_FOR: Duration = Duration::from_secs(4);
 /// How far past the floating sidebar the pointer can stray before it hides.
 const SLACK: f32 = 12.;
@@ -40,7 +39,7 @@ impl Slide {
     }
 }
 
-/// What the floating sidebar and pane headers are doing right now.
+/// What the floating sidebar, tab strip and pane headers are doing right now.
 #[derive(Default)]
 pub struct Reveal {
     /// A sidebar that isn't always shown is floating over the panes.
@@ -65,13 +64,12 @@ pub struct Reveal {
     pub glow_along: f32,
     /// The glow's motion as it chases those.
     pub edge_glow: EdgeGlow,
-    /// The pane whose header Reveal Pane Header is showing.
-    pub header: Option<String>,
+    /// The pane headers showing over their panes.
+    pub headers: HeaderReveal,
     pub pointer: Point<Pixels>,
     /// The window's size at the last draw, for the distance to the right and bottom edges.
     pub window: Size<Pixels>,
     _sidebar_timer: Option<gpui::Task<()>>,
-    _header_timer: Option<gpui::Task<()>>,
 }
 
 impl Workspace {
@@ -99,16 +97,6 @@ impl Workspace {
     /// How strong the glow's swell is as drawn, for tests.
     pub fn sidebar_swell(&self) -> f32 {
         self.reveal.edge_glow.swell()
-    }
-
-    /// Whether `block`'s header shows, given the header setting and any reveal.
-    pub fn header_shown(&self, block: &str) -> bool {
-        self.settings.interface.pane_headers != PaneHeaders::Hidden
-            || self.reveal.header.as_deref() == Some(block)
-    }
-
-    pub(super) fn header_revealed(&self, block: &str) -> bool {
-        self.reveal.header.as_deref() == Some(block)
     }
 
     /// Where `at` is along the edge the sidebar lies along.
@@ -373,7 +361,7 @@ impl Workspace {
             .shadow_lg()
             .child(self.track_bounds("sidebar-float".into(), cx))
             .child(content);
-        let blur = self.backdrop_blur(radius);
+        let blur = self.backdrop_blur(Corners::all(radius));
         let panel = div()
             .absolute()
             .map(|d| match edge {
@@ -416,16 +404,16 @@ impl Workspace {
 
     /// Through a translucent floating panel, the panes behind it show blurred, as the
     /// compositor blurs what's behind a translucent window. Placed before the panel's
-    /// surface, it asks the renderer to blur what's under it first; `radius` rounds it as
-    /// the panel is.
-    pub(super) fn backdrop_blur(&self, radius: Pixels) -> Option<AnyElement> {
+    /// surface, it asks the renderer to blur what's under it first; `corners` round it as
+    /// the panel is; the renderer reads one radius for the top and one for the bottom.
+    pub(super) fn backdrop_blur(&self, corners: Corners<Pixels>) -> Option<AnyElement> {
         (self.settings.interface.sidebar_opacity() < 1.).then(|| {
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
                     window.paint_quad(quad(
                         bounds,
-                        Corners::all(radius),
+                        corners,
                         gpui::black(),
                         Edges::default(),
                         gpui_wgpu::backdrop_blur_marker(),
@@ -470,31 +458,6 @@ impl Workspace {
         });
         let bend = self.settings.interface.bend_under_glow;
         Some(self.reveal.edge_glow.render(edge, length, bend, theme))
-    }
-
-    /// `client.pane_header.reveal`: show the focused pane's header for a moment.
-    pub fn reveal_pane_header(&mut self, cx: &mut Context<Self>) {
-        if self.settings.interface.pane_headers == PaneHeaders::Always {
-            return;
-        }
-        let focused = self
-            .model()
-            .view()
-            .and_then(|v| v.active_window()?.focused_block_id.clone());
-        if focused.is_some() && focused == self.reveal.header {
-            self.reveal.header = None;
-            cx.notify();
-            return;
-        }
-        self.reveal.header = focused;
-        self.reveal._header_timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(REVEAL_FOR).await;
-            let _ = this.update(cx, |ws, cx| {
-                ws.reveal.header = None;
-                cx.notify();
-            });
-        }));
-        cx.notify();
     }
 
     /// `client.tab_style.toggle`: the sidebar moves from a side to the top or bottom, or

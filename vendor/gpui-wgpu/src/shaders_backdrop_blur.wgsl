@@ -7,7 +7,8 @@ struct Blur {
     rect: vec4<f32>,
     // The size of the frame, in device pixels.
     frame: vec2<f32>,
-    // How far apart each pass samples, and the rectangle's corner radius.
+    // How far apart each pass samples, and the radius of the rectangle's
+    // top corners.
     offset: f32,
     radius: f32,
     noise: f32,
@@ -16,9 +17,10 @@ struct Blur {
     contrast: f32,
     // How much of the blur shows over the sharp picture, as the panel above it fades.
     amount: f32,
+    // The radius of its bottom corners.
+    bottom_radius: f32,
     _pad0: f32,
     _pad1: f32,
-    _pad2: f32,
 }
 
 @group(0) @binding(0) var<uniform> blur: Blur;
@@ -103,7 +105,8 @@ fn fs_composite(in: Varyings) -> @location(0) vec4<f32> {
     // Outside the rounded corners, the frame stays as it was.
     let local = in.position.xy - blur.rect.xy;
     let half_size = blur.rect.zw * 0.5;
-    let r = min(blur.radius, min(half_size.x, half_size.y));
+    let radius = select(blur.radius, blur.bottom_radius, local.y > half_size.y);
+    let r = min(radius, min(half_size.x, half_size.y));
     let q = abs(local - half_size) - (half_size - vec2<f32>(r));
     let distance = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
     if distance > 0.0 {

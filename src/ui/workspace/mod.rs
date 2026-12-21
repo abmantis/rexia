@@ -15,6 +15,7 @@ mod filter;
 mod floating_layout;
 mod forwards;
 pub mod gestures;
+mod header_reveal;
 mod highlight;
 mod host_icons;
 pub mod hover_card;
@@ -1392,6 +1393,7 @@ impl Workspace {
     fn render_panes(
         &mut self,
         model: &HostModel,
+        gpui_window: &Window,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> (AnyElement, bool) {
@@ -1491,6 +1493,8 @@ impl Workspace {
             .interface
             .focus_follows_mouse
             .then(|| Rc::new(RefCell::new(Vec::<(String, Bounds<Pixels>)>::new())));
+        let header_spots = (self.settings.interface.pane_headers == PaneHeaders::Hover)
+            .then(header_reveal::Spots::default);
         let mut tiled_dividers = Some(window.dividers());
         let mut previous_layer = None;
         let mut add_dividers =
@@ -1540,18 +1544,18 @@ impl Workspace {
                 .settings
                 .interface
                 .pane_opacity(is_focused, self.window_active);
-            let faded_header =
-                (fade_header && !is_focused) || window_fade.is_some_and(|(header, _)| header);
+            let faded_header = self.headers_docked()
+                && ((fade_header && !is_focused) || window_fade.is_some_and(|(header, _)| header));
             let faded_content =
                 (fade_content && !is_focused) || window_fade.is_some_and(|(_, content)| content);
             let floating = pane.floating.clone();
+            let corner = pane_inner_radius(
+                theme,
+                floating.is_some(),
+                self.settings.interface.pane_style,
+            );
             if let Some(terminal) = &terminal {
-                let corner = pane_inner_radius(
-                    theme,
-                    floating.is_some(),
-                    self.settings.interface.pane_style,
-                );
-                let top = if self.header_shown(&pane.block_id) {
+                let top = if self.headers_docked() {
                     px(0.)
                 } else {
                     corner
@@ -1573,17 +1577,19 @@ impl Workspace {
                 .settings
                 .terminal
                 .padding_fill_header
-                .then(|| terminal.as_ref().and_then(|t| t.read(cx).header_fill()))
-                .flatten();
-            let header = self.header_shown(&pane.block_id).then(|| {
-                let inner_width = f32::from(self.area.size.width) * rect.w as f32
-                    - inset.left
-                    - inset.right
-                    - 2. * f32::from(theme.border_width);
-                let overflow = floating.is_some()
-                    && self.area.size.height > px(0.)
-                    && inner_width < SMALL_ICON_BUTTON_WIDTH;
-                shared_actions |= overflow;
+                .then_some(())
+                .filter(|()| self.headers_docked())
+                .and_then(|()| terminal.as_ref().and_then(|t| t.read(cx).header_fill()));
+            let inner_width = f32::from(self.area.size.width) * rect.w as f32
+                - inset.left
+                - inset.right
+                - 2. * f32::from(theme.border_width);
+            let overflow = floating.is_some()
+                && self.area.size.height > px(0.)
+                && inner_width < SMALL_ICON_BUTTON_WIDTH;
+            shared_actions |=
+                overflow && self.settings.interface.pane_headers != PaneHeaders::Hidden;
+            let header = self.header_drawn(&pane.block_id).then(|| {
                 self.pane_header(
                     &pane.block_id,
                     &block,
@@ -1604,6 +1610,22 @@ impl Workspace {
                     cx,
                 )
             });
+            let (docked_header, floating_header) = if self.headers_docked() {
+                (header, None)
+            } else {
+                let spots = header_spots.clone().unwrap_or_default();
+                let floated = header.map(|header| {
+                    self.render_floating_header(
+                        &pane.block_id,
+                        header,
+                        corner,
+                        &spots,
+                        gpui_window,
+                        theme,
+                    )
+                });
+                (None, floated)
+            };
             let highlighted = is_focused && highlighting;
             // A moving highlight is drawn over the panes instead of on one.
             let edge = pane_edge(
@@ -1617,6 +1639,7 @@ impl Workspace {
                 None => theme.border,
             };
             let card = div()
+                .relative()
                 .size_full()
                 .flex()
                 .flex_col()
@@ -1624,8 +1647,7 @@ impl Workspace {
                 .rounded(theme.radius())
                 .when_some(edge, |d, (width, _)| d.border(width).border_color(border))
                 .when(floating.is_some() && theme.popup_shadows, |d| d.shadow_lg())
-                .group(SharedString::from(format!("pane-{}", pane.block_id)))
-                .children(header.map(|header| div().flex_none().child(header)))
+                .children(docked_header.map(|header| div().flex_none().child(header)))
                 .child(
                     div()
                         .flex_1()
@@ -1640,7 +1662,8 @@ impl Workspace {
                             Some(terminal) => terminal.clone().into_any_element(),
                             None => self.render_onboarding(&session, &pane.block_id, theme, cx),
                         }),
-                );
+                )
+                .children(floating_header);
             let bordered = edge.is_some();
             // A fading highlight comes up on the newly focused pane.
             let card = if highlighted && bordered && animation == HighlightAnimation::Fade {
@@ -1678,6 +1701,11 @@ impl Workspace {
                             );
                         }
                     }),
+                )
+                .children(
+                    header_spots
+                        .as_ref()
+                        .map(|spots| spots.card(&pane.block_id)),
                 )
                 .when_some(hover_bounds.clone(), |card, hover_bounds| {
                     let record = hover_bounds.clone();
@@ -1754,6 +1782,7 @@ impl Workspace {
             area = area.child(positioned);
         }
         area = add_dividers(self, area, previous_layer, cx);
+        area = area.children(header_spots.map(|spots| self.header_pointer(spots, cx)));
         if highlighting {
             area = area.children(self.render_moving_highlight(gap, theme));
         }
@@ -1763,11 +1792,7 @@ impl Workspace {
         let minimized = window.minimized_layers();
         if !minimized.is_empty() {
             let corner = self.settings.interface.minimized_corner;
-            let header_offset = if self
-                .focused
-                .as_deref()
-                .is_some_and(|block| self.header_shown(block))
-            {
+            let header_offset = if self.headers_docked() && self.focused.is_some() {
                 px(34.)
             } else {
                 px(0.)
@@ -1894,12 +1919,9 @@ impl Workspace {
             return None;
         }
         let area = f32::from(self.area.size.width);
-        let has_headers = layer.blocks.iter().any(|block| {
-            block
-                .block_id
-                .as_deref()
-                .is_some_and(|id| self.header_shown(id))
-        });
+        // Headers on hover count whether or not they're showing, so the layer keeps its size.
+        let has_headers =
+            !layer.blocks.is_empty() && self.settings.interface.pane_headers != PaneHeaders::Hidden;
         let columns = floating_layout::columns(node) as f64;
         let min_width = if area > 0. && has_headers {
             let frame = self.pane_gap() + 2. * f32::from(theme.border_width);
@@ -1980,9 +2002,6 @@ impl Workspace {
                 super::terminal::background_opacity(rgb, default, opacity)
             });
         let id = block_id.to_owned();
-        let hover_only = self.settings.interface.pane_headers == PaneHeaders::Hover
-            && !self.header_revealed(block_id);
-        let group = SharedString::from(format!("pane-{block_id}"));
         let compact = floating.is_some()
             && self.area.size.width > px(0.)
             && inner_width + 0.01 < FLOATING_HEADER_MIN_WIDTH;
@@ -2004,16 +2023,13 @@ impl Workspace {
             .flex_none()
             .items_center()
             .gap(px(gap))
-            .h(px(28.))
+            .h(px(header_reveal::HEADER_HEIGHT))
             .px(px(padding))
             .when(faded, |d| d.opacity(0.55))
             .border_b(theme.border_width)
             .border_color(theme.border)
             .text_size(px(12.))
             .text_color(muted)
-            .when(hover_only, |d| {
-                d.invisible().group_hover(group.clone(), |d| d.visible())
-            })
             // The title and its activity: resting on them shows the pane's hover card.
             .child(
                 div()
@@ -2078,10 +2094,9 @@ impl Workspace {
                 floating.is_some(),
                 self.settings.interface.pane_style,
             ))
-            .bg(surface.opacity(surface_opacity))
-            .when(hover_only, |d| {
-                d.bg(theme.background.opacity(opacity))
-                    .group_hover(group, |d| d.bg(surface.opacity(surface_opacity)))
+            // Over its pane, it sits on the floating surface instead.
+            .when(self.headers_docked(), |d| {
+                d.bg(surface.opacity(surface_opacity))
             });
         if floating.is_none() {
             let grab = block_id.to_owned();
@@ -2778,7 +2793,7 @@ impl Render for Workspace {
                 .view()
                 .is_some_and(|view| view.active_window_id.is_some());
             let (previous, shared_actions) = if previous_available {
-                let (panes, shared_actions) = self.render_panes(&model, &theme, cx);
+                let (panes, shared_actions) = self.render_panes(&model, window, &theme, cx);
                 (Some(panes), shared_actions)
             } else {
                 (None, false)
@@ -2794,7 +2809,7 @@ impl Render for Workspace {
                 .into_any_element();
             (area, shared_actions)
         } else {
-            self.render_panes(&model, &theme, cx)
+            self.render_panes(&model, window, &theme, cx)
         };
         // With sessions only in the sidebar, the selected one's tabs run above the panes,
         // or float down over them on hover.

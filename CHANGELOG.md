@@ -12,8 +12,17 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Settings › Interface › Sidebar › Show tab filter: turn it off to hide the
   sidebar's filter field. Its shortcut then does nothing. It's on by default.
 
+### Changed
+
+- With Settings › Interface › Panes › Pane headers on hover, a header floats
+  over the top of its pane, translucent and blurred like the floating sidebar,
+  when the pointer comes near the pane's top. Before, it kept an empty row above
+  the terminal and showed with the pointer anywhere over the pane. Reveal Pane
+  Header floats it the same way instead of resizing the terminal.
+
 ### Fixed
 
+- Typing no longer hides a pane header shown on hover.
 - Typing into a terminal shows the last character typed right away, instead of
   waiting for the next redraw while the cursor moved ahead.
 - Choosing Always for the sidebar's behavior shows the sidebar even if it was

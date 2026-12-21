@@ -236,6 +236,12 @@ impl Render for HoverCard {
         let mut card = div()
             .id("hover-card")
             .occlude()
+            .on_hover({
+                let workspace = self.workspace.clone();
+                move |hovered, _, cx| {
+                    let _ = workspace.update(cx, |ws, _| ws.reveal.headers.on_card = *hovered);
+                }
+            })
             .w(px(320.))
             .flex()
             .flex_col()
