@@ -7,6 +7,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21
+
 ### Added
 
 - Settings › Interface › Sidebar › Show tab filter: turn it off to hide the
@@ -277,7 +279,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Packages for Debian, Ubuntu, Fedora, openSUSE and Arch Linux, and an AppImage,
   for x86_64 and aarch64, installed with `curl -fsSL https://rexia.app/install.sh | sh`.
 
-[unreleased]: https://github.com/hackrdotsh/rexia/compare/v0.8.0...HEAD
+[unreleased]: https://github.com/hackrdotsh/rexia/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/hackrdotsh/rexia/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/hackrdotsh/rexia/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/hackrdotsh/rexia/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/hackrdotsh/rexia/compare/v0.6.0...v0.7.0
