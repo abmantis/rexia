@@ -2,8 +2,8 @@
 //! REXIA_TEST_SERVER.
 mod common;
 
-use common::{Harness, Sessions, focused_text};
-use gpui::{Bounds, Modifiers, MouseExitEvent, MouseMoveEvent, Pixels, PlatformInput, point, px};
+use common::{Harness, Sessions, differing, focused_text};
+use gpui::{Modifiers, MouseExitEvent, MouseMoveEvent, PlatformInput, point, px};
 use rexia::settings::{PaneHeaders, SidebarBehavior};
 use serde_json::Value;
 
@@ -35,24 +35,6 @@ fn grid(h: &mut Harness, block: &str) -> (u16, u16) {
         let frame = m.panes.get(block)?.snapshot().frame?;
         Some((frame.cols, frame.rows))
     })
-}
-
-/// How many pixels clearly differ between two screenshots inside `area`.
-fn differing(a: &std::path::Path, b: &std::path::Path, area: Bounds<Pixels>) -> usize {
-    let (a, b) = (
-        image::open(a).unwrap().to_rgba8(),
-        image::open(b).unwrap().to_rgba8(),
-    );
-    let scale = a.width() as f32 / WIDTH;
-    let at = |v: Pixels| (f32::from(v) * scale) as u32;
-    let columns = at(area.left())..at(area.right());
-    (at(area.top())..at(area.bottom()))
-        .flat_map(|y| columns.clone().map(move |x| (x, y)))
-        .filter(|&(x, y)| {
-            let (a, b) = (a.get_pixel(x, y), b.get_pixel(x, y));
-            (0..3).any(|c| a[c].abs_diff(b[c]) > 2)
-        })
-        .count()
 }
 
 #[test]
@@ -103,14 +85,7 @@ fn a_header_on_hover_floats_over_the_top_of_its_pane() {
     assert!(!shown(&mut h, &left));
     frames(&mut h, 300);
     assert_eq!(grid(&mut h, &right), size, "it doesn't resize the terminal");
-    gpui_wgpu::set_backdrop_blur_style(Some(gpui_wgpu::BlurStyle {
-        passes: 3,
-        offset: 3.,
-        noise: 0.,
-        saturation: 1.,
-        brightness: 1.,
-        contrast: 1.,
-    }));
+    gpui_wgpu::set_backdrop_blur_style(Some(common::BLUR));
     let blurred = h.screenshot("pane-header-near");
     let title = h
         .workspace(|ws| ws.element_bounds(&format!("header:{right}")))
@@ -187,14 +162,7 @@ fn a_header_on_hover_floats_over_the_top_of_its_pane() {
         .workspace(|ws| ws.element_bounds("sidebar-float"))
         .unwrap();
     let clear = h.screenshot("pane-header-sidebar-unblurred");
-    gpui_wgpu::set_backdrop_blur_style(Some(gpui_wgpu::BlurStyle {
-        passes: 3,
-        offset: 3.,
-        noise: 0.,
-        saturation: 1.,
-        brightness: 1.,
-        contrast: 1.,
-    }));
+    gpui_wgpu::set_backdrop_blur_style(Some(common::BLUR));
     let blurred = h.screenshot("pane-header-sidebar");
     gpui_wgpu::set_backdrop_blur_style(None);
     let (header, panel) = (

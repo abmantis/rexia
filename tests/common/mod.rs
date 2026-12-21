@@ -127,6 +127,38 @@ pub fn shot_dir() -> PathBuf {
     dir
 }
 
+/// A backdrop blur with nothing but blur, for screenshots with and without it.
+pub const BLUR: gpui_wgpu::BlurStyle = gpui_wgpu::BlurStyle {
+    passes: 3,
+    offset: 3.,
+    noise: 0.,
+    saturation: 1.,
+    brightness: 1.,
+    contrast: 1.,
+};
+
+/// How many pixels clearly differ inside `area` between two screenshots of a window, which
+/// are taken at twice its size.
+pub fn differing(
+    a: &std::path::Path,
+    b: &std::path::Path,
+    area: gpui::Bounds<gpui::Pixels>,
+) -> usize {
+    let (a, b) = (
+        image::open(a).unwrap().to_rgba8(),
+        image::open(b).unwrap().to_rgba8(),
+    );
+    let at = |v: gpui::Pixels| (f32::from(v) * 2.) as u32;
+    let columns = at(area.left())..at(area.right());
+    (at(area.top())..at(area.bottom()))
+        .flat_map(|y| columns.clone().map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let (a, b) = (a.get_pixel(x, y), b.get_pixel(x, y));
+            (0..3).any(|c| a[c].abs_diff(b[c]) > 2)
+        })
+        .count()
+}
+
 /// Settings with one host, `test`, at `address`.
 pub fn test_settings(address: &str) -> Settings {
     Settings {

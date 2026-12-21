@@ -361,7 +361,10 @@ impl Workspace {
             .shadow_lg()
             .child(self.track_bounds("sidebar-float".into(), cx))
             .child(content);
-        let blur = self.backdrop_blur(Corners::all(radius));
+        let blur = backdrop_blur(
+            self.settings.interface.sidebar_opacity(),
+            Corners::all(radius),
+        );
         let panel = div()
             .absolute()
             .map(|d| match edge {
@@ -400,31 +403,6 @@ impl Workspace {
                 },
             )
             .into_any_element()
-    }
-
-    /// Through a translucent floating panel, the panes behind it show blurred, as the
-    /// compositor blurs what's behind a translucent window. Placed before the panel's
-    /// surface, it asks the renderer to blur what's under it first; `corners` round it as
-    /// the panel is; the renderer reads one radius for the top and one for the bottom.
-    pub(super) fn backdrop_blur(&self, corners: Corners<Pixels>) -> Option<AnyElement> {
-        (self.settings.interface.sidebar_opacity() < 1.).then(|| {
-            canvas(
-                |_, _, _| {},
-                move |bounds, _, window, _| {
-                    window.paint_quad(quad(
-                        bounds,
-                        corners,
-                        gpui::black(),
-                        Edges::default(),
-                        gpui_wgpu::backdrop_blur_marker(),
-                        BorderStyle::Solid,
-                    ));
-                },
-            )
-            .absolute()
-            .inset_0()
-            .into_any_element()
-        })
     }
 
     /// The glow on a hover sidebar's edge, moved on to this frame; while it's still moving,
@@ -467,6 +445,31 @@ impl Workspace {
         self.save_settings();
         cx.notify();
     }
+}
+
+/// Behind something floating over the panes with a surface of `opacity`, below 1 the panes
+/// show blurred, as the compositor blurs what's behind a translucent window. Placed before
+/// that surface, it asks the renderer to blur what's under it first; `corners` round it as
+/// the surface is, with one radius for the top and one for the bottom.
+pub(super) fn backdrop_blur(opacity: f32, corners: Corners<Pixels>) -> Option<AnyElement> {
+    (opacity < 1.).then(|| {
+        canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                window.paint_quad(quad(
+                    bounds,
+                    corners,
+                    gpui::black(),
+                    Edges::default(),
+                    gpui_wgpu::backdrop_blur_marker(),
+                    BorderStyle::Solid,
+                ));
+            },
+        )
+        .absolute()
+        .inset_0()
+        .into_any_element()
+    })
 }
 
 /// The edge's glow with the pointer `distance` from it: none from `start` out, growing to

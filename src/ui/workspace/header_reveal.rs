@@ -5,7 +5,10 @@
 //!
 //! Where the pointer is comes from mouse events and hit tests rather than GPUI's hover
 //! styles, which count nothing as hovered from a key press until the mouse next moves.
-use super::{Workspace, motion, reveal::Slide};
+use super::{
+    Workspace, motion,
+    reveal::{Slide, backdrop_blur},
+};
 use crate::{settings::PaneHeaders, ui::theme::Theme};
 use gpui::{
     AnyElement, Bounds, Context, Corners, DispatchPhase, Hitbox, HitboxBehavior, IntoElement,
@@ -278,7 +281,10 @@ impl Workspace {
             .opacity(opacity)
             // The terminal under it still scrolls.
             .block_mouse_except_scroll()
-            .children(self.backdrop_blur(corners))
+            .children(backdrop_blur(
+                self.settings.interface.sidebar_opacity(),
+                corners,
+            ))
             .child(
                 div()
                     .relative()

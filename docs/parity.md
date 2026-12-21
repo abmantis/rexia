@@ -208,6 +208,7 @@ Working:
   translucent, including explicit cells of that same color. Other program colors stay
   opaque, preserving prompts, TUIs, and half-block pictures. Padding and header fills
   follow the same rule; ordinary pane headers follow the pane opacity.
+  A translucent floating pane blurs the panes behind it, as the floating sidebar does.
   A floating sidebar stays opaque. Blur is requested where the compositor exposes a supported
   protocol; transparency does not guarantee blur.
 - The sidebar's surface continues under and between the panes, with no border between

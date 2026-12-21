@@ -8,7 +8,7 @@
 //! a translucent strip blurs the panes behind it.
 use super::{
     SIDEBAR_HOVER, Workspace, motion, overlay,
-    reveal::{GLOW_STEP, Slide, glow_at},
+    reveal::{GLOW_STEP, Slide, backdrop_blur, glow_at},
 };
 use crate::{
     rex::host::HostModel,
@@ -236,7 +236,10 @@ impl Workspace {
             .top(area.top())
             .left(area.left())
             .w(area.size.width)
-            .children(self.backdrop_blur(Default::default()))
+            .children(backdrop_blur(
+                self.settings.interface.sidebar_opacity(),
+                Default::default(),
+            ))
             .child(surface);
         let Some(slide) = self.reveal.strip_slide.filter(Slide::running) else {
             return strip.into_any_element();

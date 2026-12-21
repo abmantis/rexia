@@ -1740,6 +1740,12 @@ impl Workspace {
                 .on_pinch(
                     cx.listener(move |ws, event, _, cx| ws.on_pane_pinch(&pinch_block, event, cx)),
                 )
+                .children(
+                    floating
+                        .is_some()
+                        .then(|| reveal::backdrop_blur(opacity, gpui::Corners::all(theme.radius())))
+                        .flatten(),
+                )
                 .child(card);
             let positioned = div()
                 .absolute()

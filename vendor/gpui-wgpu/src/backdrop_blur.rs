@@ -18,7 +18,7 @@ const MARKER_HUE: f32 = 0.414_214;
 /// More passes than this blur nothing further a window would notice, and cost more.
 const MAX_PASSES: u32 = 8;
 /// How many blurs' working textures are kept between frames.
-const MAX_KEPT: usize = 4;
+const MAX_KEPT: usize = 8;
 
 /// How the compositor blurs, for backdrop blurs to match.
 #[derive(Clone, Copy, Debug, PartialEq)]

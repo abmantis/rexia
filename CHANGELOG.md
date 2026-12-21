@@ -19,6 +19,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when the pointer comes near the pane's top. Before, it kept an empty row above
   the terminal and showed with the pointer anywhere over the pane. Reveal Pane
   Header floats it the same way instead of resizing the terminal.
+- A floating pane below full opacity blurs the panes behind it, as the floating
+  sidebar does.
 
 ### Fixed
 
