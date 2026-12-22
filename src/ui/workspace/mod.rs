@@ -20,6 +20,7 @@ mod highlight;
 mod host_icons;
 pub mod hover_card;
 pub mod links;
+mod minimized;
 pub mod motion;
 mod mute;
 pub mod onboarding;
@@ -1179,13 +1180,7 @@ impl Workspace {
         };
         let floating = window.layer_of(&block).is_some_and(|l| l.kind != "tiled");
         if floating {
-            let anchor = window
-                .layers
-                .iter()
-                .filter(|l| l.kind == "tiled")
-                .find_map(|l| l.layout.as_ref().and_then(view::first_block))
-                .map(str::to_owned);
-            match anchor {
+            match window.first_tiled().map(str::to_owned) {
                 Some(anchor) => self.call(
                     "session.move_block",
                     json!({"session_id": session, "block_id": block, "anchor_block_id": anchor}),
@@ -1790,65 +1785,7 @@ impl Workspace {
         if let Some(Drag::Divider { divider, .. }) = &self.drag {
             area = area.child(divider_guide(divider, theme));
         }
-        let minimized = window.minimized_layers();
-        if !minimized.is_empty() {
-            let corner = self.settings.interface.minimized_corner;
-            let header_offset = if self.headers_docked() && self.focused.is_some() {
-                px(header_reveal::HEADER_HEIGHT + 6.)
-            } else {
-                px(0.)
-            };
-            let chips = minimized.into_iter().filter_map(|layer| {
-                let layer_id = layer.layer_id.clone()?;
-                let block = layer.blocks.first()?;
-                let label = titles::pane_title(
-                    block,
-                    block.block_id.as_ref().and_then(|b| model.blocks.get(b)),
-                );
-                Some(
-                    div()
-                        .id(SharedString::from(format!("restore-{layer_id}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .h(px(28.))
-                        .px(px(10.))
-                        .rounded(theme.radius_small())
-                        .bg(theme.surface_high)
-                        .border(theme.border_width)
-                        .border_color(theme.border)
-                        .cursor_pointer()
-                        .text_size(px(12.))
-                        .child(icon("picture-in-picture").size(px(14.)))
-                        .child(label)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|ws, event: &gpui::MouseDownEvent, _, _| {
-                                ws.drag = Some(Drag::Minimized {
-                                    start: event.position,
-                                    moved: false,
-                                });
-                            }),
-                        )
-                        .on_click(cx.listener(move |ws, _, _, _| {
-                            if !matches!(ws.drag, Some(Drag::Minimized { moved: true, .. })) {
-                                ws.restore_layer(layer_id.clone());
-                            }
-                        })),
-                )
-            });
-            area = area.child(
-                div()
-                    .absolute()
-                    .when(corner.top(), |d| d.top(px(12.) + header_offset))
-                    .when(!corner.top(), |d| d.bottom(px(12.)))
-                    .when(corner.right(), |d| d.right(px(12.)))
-                    .when(!corner.right(), |d| d.left(px(12.)))
-                    .flex()
-                    .gap(px(6.))
-                    .children(chips),
-            );
-        }
+        area = area.children(self.render_minimized(&window, model, theme, cx));
         (area.into_any_element(), shared_actions)
     }
 

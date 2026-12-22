@@ -14,6 +14,8 @@ use serde_json::json;
 #[derive(Clone, Debug, PartialEq)]
 pub enum CloseTarget {
     Pane(String),
+    /// A floating window and every pane in it.
+    Layer(String),
     Tab(String),
     /// Every pane in the tab but this one.
     OtherPanes(String),
@@ -72,6 +74,7 @@ impl Workspace {
         };
         match target {
             CloseTarget::Pane(block) => vec![block.clone()],
+            CloseTarget::Layer(layer) => self.layer_blocks(layer),
             CloseTarget::Tab(window) => view
                 .windows
                 .iter()
@@ -104,6 +107,7 @@ impl Workspace {
         }
         let (title, confirm) = match &target {
             CloseTarget::Pane(_) => ("Close this pane?", "Close Pane"),
+            CloseTarget::Layer(_) => ("Close this window?", "Close Window"),
             CloseTarget::Tab(_) => ("Close this tab?", "Close Tab"),
             CloseTarget::OtherPanes(_) => ("Close the other panes?", "Close Panes"),
             CloseTarget::OtherTabs(_) => ("Close the other tabs?", "Close Tabs"),
@@ -143,6 +147,20 @@ impl Workspace {
                     self.close_tab_in_session(&session, tab.id());
                 } else {
                     self.close_pane(block.clone());
+                }
+            }
+            CloseTarget::Layer(layer) => {
+                let model = self.model();
+                let tab = model.view().and_then(view::View::active_window);
+                match tab {
+                    // The last thing in its tab takes the tab with it, as a pane does.
+                    Some(tab) if tab.blocks().count() == self.layer_blocks(layer).len() => {
+                        self.close_tab_in_session(&session, tab.id())
+                    }
+                    _ => self.call(
+                        "session.close_layer",
+                        json!({"session_id": session, "layer_id": layer}),
+                    ),
                 }
             }
             CloseTarget::Tab(window) => self.close_tab_in_session(&session, window),

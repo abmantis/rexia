@@ -213,6 +213,14 @@ impl Window {
             .collect()
     }
 
+    /// The first pane of the tiled layout, which a floating pane docks beside.
+    pub fn first_tiled(&self) -> Option<&str> {
+        self.layers
+            .iter()
+            .filter(|l| l.kind == "tiled")
+            .find_map(|l| l.layout.as_ref().and_then(first_block))
+    }
+
     pub fn layer_of(&self, block_id: &str) -> Option<&Layer> {
         self.layers.iter().find(|l| {
             l.blocks

@@ -9,6 +9,9 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- A minimized floating window's chip shows its program's icon and status, and has
+  Maximize, Dock and Close buttons on hover. They act on every pane in the window,
+  except that Maximize fills the tab with its first.
 - Pane headers are slightly taller, with the icon and title on one island and the
   buttons on another. The islands follow the pane's corners and sit on the
   terminal's own background. Over the title, the icon becomes a move arrow.
