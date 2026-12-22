@@ -5,19 +5,16 @@
 //! little wobble; it narrows and reaches further in as the pointer comes closer; and moving
 //! along the edge, it stretches out behind the pointer and tightens ahead of it. Once the
 //! sidebar floats in, the glow dissipates slowly under it. Under the swell, the panes bend
-//! toward the edge too, through the renderer's backdrop warp (see `vendor/gpui-wgpu`).
+//! toward the edge too. The renderer draws both the light and the bend (see
+//! `vendor/gpui-wgpu`).
 use crate::{settings::SidebarEdge, ui::theme::Theme};
 use gpui::{
-    AnyElement, BorderStyle, Corners, Edges, canvas, div, linear_color_stop, linear_gradient,
-    prelude::*, px, quad,
+    AnyElement, BorderStyle, Bounds, Corners, Edges, Pixels, Window, canvas, div, prelude::*, px,
+    quad,
 };
+use gpui_wgpu::{Swell, edge_swell};
 use std::time::Instant;
 
-/// How brightly the edge glows away from the pointer, with the pointer at the reveal
-/// distance, before tapering.
-const AMBIENT: f32 = 0.16;
-/// The share of the edge at each end over which the ambient glow tapers off.
-const TAPER: f32 = 0.22;
 /// How wide the swell is, either side, when the pointer is just noticed and when it's at
 /// the edge: surface tension draws it to a point as the pointer closes in.
 const WIDE: f32 = 240.;
@@ -27,10 +24,8 @@ const STRETCH_SPEED: f32 = 1200.;
 /// The deepest the glow reaches into the window, at the swell's peak, and the least.
 const DEEPEST: f32 = 80.;
 const SHALLOWEST: f32 = 8.;
-/// The glow is drawn as slices this long along the edge.
-const SLICE: f32 = 4.;
 /// How strong the glow is at its brightest.
-const OPACITY: f32 = 0.6;
+const OPACITY: f32 = 0.7;
 
 /// The swell's position follows the pointer a little loosely, so it overshoots and
 /// wobbles; its strength follows more firmly.
@@ -180,70 +175,42 @@ impl EdgeGlow {
         WIDE + (NARROW - WIDE) * self.strength.value.clamp(0., 1.)
     }
 
-    /// The glow `at` a point along an edge `length` long: how bright, from 0 to 1, and how
-    /// far into the window it reaches, as a share of the deepest.
-    fn profile(&self, at: f32, length: f32) -> (f32, f32) {
-        let strength = self.strength.value.clamp(0., 1.);
-        let offset = at - self.center.value;
+    /// The swell's width before its center along the edge, and after: moving, it stretches
+    /// out behind and tightens ahead.
+    fn widths(&self) -> (f32, f32) {
         let velocity = self.center.velocity;
         let stretch = (velocity.abs() / STRETCH_SPEED).min(1.);
-        let behind = offset * velocity < 0.;
-        let width = self.width()
-            * if behind {
-                1. + 1.5 * stretch
-            } else {
-                1. - 0.35 * stretch
-            };
-        let swell = strength * (-(offset / width).powi(2)).exp();
-        let ends = TAPER * length;
-        let taper = smoothstep(at / ends) * smoothstep((length - at) / ends);
-        // The faint glow along the edge comes on with the swell, as the pointer nears.
-        let ambient = AMBIENT * taper * strength;
-        let level = (ambient + swell * (1. - ambient)) * self.presence();
-        let depth = (0.15 * taper + 0.85 * swell).min(1.);
-        (level, depth)
+        let behind = self.width() * (1. + 1.5 * stretch);
+        let ahead = self.width() * (1. - 0.35 * stretch);
+        if velocity >= 0. {
+            (behind, ahead)
+        } else {
+            (ahead, behind)
+        }
     }
 
-    /// The glow along `edge`, `length` long, drawn as slices that each fade into the
-    /// window; GPUI draws only linear gradients. With `bend`, the panes under it bend too.
-    pub fn render(&self, edge: SidebarEdge, length: f32, bend: bool, theme: &Theme) -> AnyElement {
-        let angle = match edge {
-            SidebarEdge::Left => 90.,
-            SidebarEdge::Right => 270.,
-            SidebarEdge::Top => 180.,
-            SidebarEdge::Bottom => 0.,
+    /// The glow along `edge`. With `bend`, the panes under it bend too.
+    pub fn render(&self, edge: SidebarEdge, bend: bool, theme: &Theme) -> AnyElement {
+        let (before, after) = self.widths();
+        let swell = Swell {
+            center: px(self.center.value),
+            before: px(before),
+            after: px(after),
+            strength: self.strength.value.clamp(0., 1.),
         };
-        let count = (length / SLICE).ceil() as usize;
-        let slices = (0..count).filter_map(|index| {
-            let start = index as f32 * SLICE;
-            let (level, depth) = self.profile(start + SLICE / 2., length);
-            if level < 0.01 {
-                return None;
-            }
-            let color = theme.primary.opacity(OPACITY * level);
-            let depth = px(SHALLOWEST + (DEEPEST - SHALLOWEST) * depth);
-            let (start, slice) = (px(start), px(SLICE));
-            Some(
-                div()
-                    .absolute()
-                    .map(|d| match edge {
-                        SidebarEdge::Left => d.left_0().top(start).h(slice).w(depth),
-                        SidebarEdge::Right => d.right_0().top(start).h(slice).w(depth),
-                        SidebarEdge::Top => d.top_0().left(start).w(slice).h(depth),
-                        SidebarEdge::Bottom => d.bottom_0().left(start).w(slice).h(depth),
-                    })
-                    .bg(linear_gradient(
-                        angle,
-                        linear_color_stop(color, 0.),
-                        linear_color_stop(color.opacity(0.), 1.),
-                    )),
-            )
+        let color = theme.primary.opacity(OPACITY * self.presence());
+        let lit = swell.strength > 0. && color.a > 0.;
+        let light = lit.then(|| {
+            strip(edge, move |bounds, window| {
+                let code = edge_code(edge);
+                window.paint_quad(edge_swell(bounds, code, swell, px(SHALLOWEST), color));
+            })
         });
         div()
             .absolute()
             .inset_0()
             .children(bend.then(|| self.render_warp(edge)).flatten())
-            .children(slices)
+            .children(light)
             .into_any_element()
     }
 
@@ -254,49 +221,53 @@ impl EdgeGlow {
         if strength < 0.01 {
             return None;
         }
-        let code = match edge {
-            SidebarEdge::Left => 0,
-            SidebarEdge::Right => 1,
-            SidebarEdge::Top => 2,
-            SidebarEdge::Bottom => 3,
-        };
         let (center, width) = (self.center.value, self.width());
-        let depth = px(DEEPEST);
-        Some(
-            canvas(
-                |_, _, _| {},
-                move |bounds, _, window, _| {
-                    window.paint_quad(quad(
-                        bounds,
-                        Corners {
-                            top_left: px(center),
-                            top_right: px(width),
-                            bottom_right: px(0.),
-                            bottom_left: px(0.),
-                        },
-                        gpui::black(),
-                        Edges::default(),
-                        gpui_wgpu::backdrop_warp_marker(code, strength),
-                        BorderStyle::Solid,
-                    ));
+        Some(strip(edge, move |bounds, window| {
+            window.paint_quad(quad(
+                bounds,
+                Corners {
+                    top_left: px(center),
+                    top_right: px(width),
+                    bottom_right: px(0.),
+                    bottom_left: px(0.),
                 },
-            )
-            .absolute()
-            .map(|d| match edge {
-                SidebarEdge::Left => d.left_0().top_0().bottom_0().w(depth),
-                SidebarEdge::Right => d.right_0().top_0().bottom_0().w(depth),
-                SidebarEdge::Top => d.top_0().left_0().right_0().h(depth),
-                SidebarEdge::Bottom => d.bottom_0().left_0().right_0().h(depth),
-            })
-            .into_any_element(),
-        )
+                gpui::black(),
+                Edges::default(),
+                gpui_wgpu::backdrop_warp_marker(edge_code(edge), strength),
+                BorderStyle::Solid,
+            ));
+        }))
     }
 }
 
-/// 0 below 0, 1 above 1, and an S-curve between.
-fn smoothstep(x: f32) -> f32 {
-    let x = x.clamp(0., 1.);
-    x * x * (3. - 2. * x)
+/// How the renderer's effects number the edges.
+fn edge_code(edge: SidebarEdge) -> u32 {
+    match edge {
+        SidebarEdge::Left => 0,
+        SidebarEdge::Right => 1,
+        SidebarEdge::Top => 2,
+        SidebarEdge::Bottom => 3,
+    }
+}
+
+/// The strip along `edge` that the glow reaches into, painted by `paint`.
+fn strip(
+    edge: SidebarEdge,
+    paint: impl FnOnce(Bounds<Pixels>, &mut Window) + 'static,
+) -> AnyElement {
+    let depth = px(DEEPEST);
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| paint(bounds, window),
+    )
+    .absolute()
+    .map(|d| match edge {
+        SidebarEdge::Left => d.left_0().top_0().bottom_0().w(depth),
+        SidebarEdge::Right => d.right_0().top_0().bottom_0().w(depth),
+        SidebarEdge::Top => d.top_0().left_0().right_0().h(depth),
+        SidebarEdge::Bottom => d.bottom_0().left_0().right_0().h(depth),
+    })
+    .into_any_element()
 }
 
 #[cfg(test)]
@@ -352,24 +323,19 @@ mod tests {
         let start = Instant::now();
         glow.aim(400., 1.);
         glow.advance(start, true);
-        let full = glow.profile(400., 800.).0;
-        assert!(full > 0.9);
+        assert_eq!(glow.presence(), 1.);
         glow.dissipate();
         glow.advance(start, false);
         let now = run(&mut glow, start, 0.1);
-        let early = glow.profile(400., 800.).0;
-        assert!(early > 0.5 * full, "slowly, not at once: {early}");
+        let early = glow.presence();
+        assert!(early > 0.5, "slowly, not at once: {early}");
         let now = run(&mut glow, now, 3.);
         assert!(glow.gone());
-        assert_eq!(glow.profile(400., 800.).0, 0.);
+        assert_eq!(glow.presence(), 0.);
         glow.restore();
         run(&mut glow, now, 2.);
         assert!(!glow.gone());
         assert!(glow.swell() < 0.01, "no swell left behind");
-        assert!(
-            glow.profile(400., 800.).0 < 0.01,
-            "nothing, the pointer being away"
-        );
     }
 
     #[test]
@@ -383,38 +349,15 @@ mod tests {
     }
 
     #[test]
-    fn a_faint_glow_runs_the_edge_as_the_pointer_nears_and_tapers_at_its_ends() {
-        let mut glow = EdgeGlow::default();
-        assert_eq!(
-            glow.profile(400., 800.).0,
-            0.,
-            "nothing until the pointer comes near"
-        );
-        // The pointer near the far end, so the middle shows only the faint glow.
-        glow.aim(790., 0.5);
-        glow.advance(Instant::now(), true);
-        let (ends, _) = glow.profile(0., 800.);
-        let (middle, _) = glow.profile(300., 800.);
-        let (near_end, _) = glow.profile(60., 800.);
-        assert!(ends < 1e-6, "{ends}");
-        assert!((middle - AMBIENT * 0.5).abs() < 1e-4, "{middle}");
-        assert!(near_end > 0. && near_end < middle);
-        glow.aim(790., 1.);
-        glow.advance(Instant::now(), true);
-        assert!(glow.profile(300., 800.).0 > middle, "and grows as it nears");
-    }
-
-    #[test]
     fn the_swell_narrows_as_the_pointer_closes_in() {
         let mut glow = EdgeGlow::default();
         glow.aim(400., 0.3);
         glow.advance(Instant::now(), true);
-        let far = glow.profile(500., 800.).0 / glow.profile(400., 800.).0;
+        let far = glow.width();
         glow.aim(400., 1.);
         glow.advance(Instant::now(), true);
-        let near = glow.profile(500., 800.).0 / glow.profile(400., 800.).0;
+        let near = glow.width();
         assert!(near < far, "closer, it gathers to a point: {near} < {far}");
-        assert!(glow.profile(400., 800.).1 > 0.9, "and reaches deep in");
     }
 
     #[test]
@@ -423,8 +366,9 @@ mod tests {
         glow.aim(400., 1.);
         glow.advance(Instant::now(), true);
         glow.center.velocity = STRETCH_SPEED;
-        let behind = glow.profile(340., 800.).0;
-        let ahead = glow.profile(460., 800.).0;
-        assert!(behind > ahead, "{behind} trails behind, {ahead} ahead");
+        let (before, after) = glow.widths();
+        assert!(before > after, "{before} trails behind, {after} ahead");
+        glow.center.velocity = -STRETCH_SPEED;
+        assert_eq!(glow.widths(), (after, before));
     }
 }

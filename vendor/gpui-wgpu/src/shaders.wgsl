@@ -573,6 +573,9 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     if (is_edge_glow(quad.border_color)) {
         return edge_glow(input.position.xy, quad, input.background_solid);
     }
+    if (is_edge_swell(quad.border_color)) {
+        return edge_swell(input.position.xy, quad, input.background_solid);
+    }
 
     let background_color = gradient_color(quad.background, input.position.xy, quad.bounds,
         input.background_solid, input.background_color0, input.background_color1);
@@ -931,7 +934,55 @@ fn edge_glow(position: vec2<f32>, quad: Quad, color: vec4<f32>) -> vec4<f32> {
         end * end * exp(-1.6 * along * along);
     let light = 1.0 - (1.0 - line) * (1.0 - bloom);
 
-    // Faint light has few levels of color to fade through; noise finer than one hides them.
+    return dithered_light(position, color, light);
+}
+
+// Rexia: whether a quad asks for an edge swell; see `edge_glow.rs`.
+fn is_edge_swell(marker: Hsla) -> bool {
+    return abs(marker.h - 0.2718282) < 1e-5 && abs(marker.s - 0.314159) < 1e-5;
+}
+
+// Rexia: light coming in from a window edge, swelling around a point along it.
+fn edge_swell(position: vec2<f32>, quad: Quad, color: vec4<f32>) -> vec4<f32> {
+    let from_start = position - quad.bounds.origin;
+    let from_end = quad.bounds.size - from_start;
+    let strength = quad.border_color.a;
+    // How far along the edge, and in from it, for each edge: left, right, top, bottom.
+    var along = from_start.y;
+    var length = quad.bounds.size.y;
+    var inward = from_start.x;
+    var deepest = quad.bounds.size.x;
+    let edge = u32(round(quad.border_color.l * 4.0));
+    if (edge >= 2u) {
+        along = from_start.x;
+        length = quad.bounds.size.x;
+        inward = from_start.y;
+        deepest = quad.bounds.size.y;
+    }
+    if (edge == 1u) {
+        inward = from_end.x;
+    } else if (edge == 3u) {
+        inward = from_end.y;
+    }
+
+    let offset = along - quad.corner_radii.top_left;
+    let width = select(quad.corner_radii.bottom_right, quad.corner_radii.top_right, offset < 0.0);
+    let swell = strength * exp(-pow(offset / max(width, 1.0), 2.0));
+    // Away from the swell, a faint light runs the whole edge and tapers at its ends.
+    let ends = 0.22 * length;
+    let taper = smoothstep(0.0, 1.0, along / ends) * smoothstep(0.0, 1.0, (length - along) / ends);
+    let ambient = 0.16 * taper * strength;
+    let level = ambient + swell * (1.0 - ambient);
+    let shallowest = quad.corner_radii.bottom_left;
+    let depth = mix(shallowest, deepest, min(0.15 * taper + 0.85 * swell, 1.0));
+    // It falls off quickly at first and slowly at the end, so it has no visible limit.
+    let fall = 1.0 - saturate(inward / depth);
+    return dithered_light(position, color, level * fall * fall);
+}
+
+// Rexia: `color` at the opacity `light`. Faint light has few levels of color to fade
+// through, and noise finer than one of them hides the steps.
+fn dithered_light(position: vec2<f32>, color: vec4<f32>, light: f32) -> vec4<f32> {
     let noise = fract(52.9829189 * fract(dot(position, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
     let alpha = light * color.a;
     let dithered = alpha + noise * 1.5 / 255.0 * saturate(alpha * 128.0);

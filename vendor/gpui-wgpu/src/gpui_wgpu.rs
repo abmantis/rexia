@@ -9,7 +9,7 @@ mod wgpu_renderer;
 pub use backdrop_blur::{BlurStyle, marker as backdrop_blur_marker, set_backdrop_blur_style};
 pub use backdrop_warp::marker as backdrop_warp_marker;
 pub use cosmic_text_system::*;
-pub use edge_glow::edge_glow;
+pub use edge_glow::{Swell, edge_glow, edge_swell};
 pub use wgpu;
 pub use wgpu_atlas::*;
 pub use wgpu_context::*;

@@ -1,6 +1,8 @@
-//! Edge glow, a rexia addition: light along part of a rounded rectangle's border, brightest
-//! at one point and fading smoothly along the border and to either side of it. GPUI has
-//! only linear gradients, so the quad shader draws it for quads with the marker below:
+//! Edge glows, a rexia addition, which the quad shader draws for quads with the markers
+//! below, as GPUI has only linear gradients.
+//!
+//! `edge_glow` is light along part of a rounded rectangle's border, brightest
+//! at one point and fading smoothly along the border and to either side of it:
 //!
 //! - `border_color`: the marker.
 //! - `background`: the light's color, its alpha the light's strength.
@@ -8,6 +10,16 @@
 //! - `corner_radii`: the rectangle's radius, the brightest point's x and y from the quad's
 //!   corner, and the bloom's reach, clockwise from the top left.
 //! - `border_widths`: how far the light spreads across (top) and down (right).
+//!
+//! `edge_swell` is light coming in from an edge of the window, faint along all of it and
+//! swelling around one point:
+//!
+//! - `border_color`: hue and saturation are the marker; lightness is the edge, a quarter per
+//!   edge in the order left, right, top, bottom; alpha is the swell's strength.
+//! - `background`: the light's color, its alpha the light's strength at its brightest.
+//! - `bounds`: the strip along the edge, as deep as the light reaches at the swell.
+//! - `corner_radii`: the swell's center along the edge, its width before and after that,
+//!   and the least the light reaches in, clockwise from the top left.
 use gpui::{
     BorderStyle, Bounds, Corners, Edges, Hsla, PaintQuad, Pixels, Point, Size, px, quad,
 };
@@ -48,6 +60,48 @@ pub fn edge_glow(
             left: px(0.),
         },
         MARKER,
+        BorderStyle::Solid,
+    )
+}
+
+/// The swell marker's hue; its saturation is the glow's.
+const SWELL_HUE: f32 = 0.271_828_2;
+
+/// A swell of light along an edge: its center, its width before and after there, and how
+/// strong it is, from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swell {
+    pub center: Pixels,
+    pub before: Pixels,
+    pub after: Pixels,
+    pub strength: f32,
+}
+
+/// Light coming in from `edge` (0 left, 1 right, 2 top, 3 bottom) over `bounds`, reaching in
+/// at least `shallowest`.
+pub fn edge_swell(
+    bounds: Bounds<Pixels>,
+    edge: u32,
+    swell: Swell,
+    shallowest: Pixels,
+    color: Hsla,
+) -> PaintQuad {
+    quad(
+        bounds,
+        Corners {
+            top_left: swell.center,
+            top_right: swell.before,
+            bottom_right: swell.after,
+            bottom_left: shallowest,
+        },
+        color,
+        Edges::default(),
+        Hsla {
+            h: SWELL_HUE,
+            l: edge.min(3) as f32 / 4.,
+            a: swell.strength.clamp(0., 1.),
+            ..MARKER
+        },
         BorderStyle::Solid,
     )
 }

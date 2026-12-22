@@ -221,6 +221,20 @@ fn the_sidebar_lies_along_any_edge_and_shows_three_ways() {
     );
     assert!(under > 200, "the panes bend under the swell");
     assert_eq!(away, 0, "and nowhere else");
+    // Down the edge, the light changes from one row to the next without steps.
+    let image = image::open(&flat).unwrap().to_rgba8();
+    let light: Vec<i32> = (500..1100)
+        .map(|y| {
+            image.get_pixel(1, y).0[..3]
+                .iter()
+                .map(|c| i32::from(*c))
+                .sum()
+        })
+        .collect();
+    let brightest = light.iter().max().unwrap() - light.iter().min().unwrap();
+    let step = light.windows(2).map(|w| (w[1] - w[0]).abs()).max().unwrap();
+    println!("glow: {brightest} levels brighter at the swell, {step} at most between rows");
+    assert!(brightest > 60 && step <= 5);
     settings(&mut h, |s| s.interface.bend_under_glow = true);
     // Sliding along the edge, the swell trails the pointer, stretched out behind it.
     for y in [440., 480., 520., 560.] {

@@ -152,12 +152,11 @@ impl Workspace {
         if self.reveal.strip_edge_glow.gone() {
             return None;
         }
-        let length = f32::from(self.area.size.width);
         let bend = self.settings.interface.bend_under_glow;
         Some(
             self.reveal
                 .strip_edge_glow
-                .render(SidebarEdge::Top, length, bend, theme),
+                .render(SidebarEdge::Top, bend, theme),
         )
     }
 

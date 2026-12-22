@@ -32,7 +32,8 @@ tab strip, pane headers and floating panes. A frame can have several.
 
 - `edge_glow` draws light along part of a rounded border, for quads made by the
   function of that name in `src/edge_glow.rs`. rexia uses it where a floating
-  window's edge can be dragged.
+  window's edge can be dragged. `edge_swell` draws light coming in from an edge of
+  the window, under the hover sidebar's swell.
 - `border_edge_exponent` raises the coverage of a light border's antialiased pixels.
   Blending on gamma-encoded colors dims them, which made rounded corners look
   thinner than straight edges. `tests/border_corners.rs` compares the two.

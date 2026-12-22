@@ -30,6 +30,7 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The glow on a hover sidebar's edge fades smoothly, without stripes across it.
 - A floating window you've moved no longer jumps back for a moment before the server
   answers.
 - Light borders no longer look thinner around rounded corners than along straight

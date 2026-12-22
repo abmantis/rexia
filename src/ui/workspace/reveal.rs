@@ -428,14 +428,8 @@ impl Workspace {
             return None;
         }
         let edge = self.settings.interface.sidebar_edge;
-        let size = self.reveal.window;
-        let length = f32::from(if edge.horizontal() {
-            size.width
-        } else {
-            size.height
-        });
         let bend = self.settings.interface.bend_under_glow;
-        Some(self.reveal.edge_glow.render(edge, length, bend, theme))
+        Some(self.reveal.edge_glow.render(edge, bend, theme))
     }
 
     /// `client.tab_style.toggle`: the sidebar moves from a side to the top or bottom, or
