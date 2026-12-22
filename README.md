@@ -73,6 +73,31 @@ for x86_64 and aarch64. On NixOS or with Nix, run `nix run github:hackrdotsh/rex
 Rexia needs a Wayland or X11 session with Vulkan, and a running Rex server. It
 never starts or stops one.
 
+### Nix binary cache
+
+Prebuilt Nix packages for x86_64 and aarch64 are in a public cache, so Nix can
+download Rexia instead of compiling it. If you're a trusted Nix user, accept the
+flake's cache settings when you run it:
+
+```sh
+nix run --accept-flake-config github:hackrdotsh/rexia
+```
+
+Otherwise Nix ignores those settings. On NixOS, add the cache to your system
+configuration and rebuild before you install Rexia:
+
+```nix
+nix.settings = {
+  extra-substituters = [ "https://hackr.snowstead.com/rexia" ];
+  extra-trusted-public-keys = [
+    "snowstead-1-189-01a29cc9-9b94-7159-a6fb-5da51f637d88:jnFq/VmcVbV+rigVh/kJF512EIuFDtGVLwM9pPwzLUI="
+  ];
+};
+```
+
+If Rexia is an input of your own flake, don't set `inputs.nixpkgs.follows` for
+it. A different nixpkgs makes a different build, which the cache doesn't have.
+
 ### Updates
 
 Once a day, Rexia checks GitHub for a newer release. When there is one, a
@@ -143,6 +168,12 @@ with a `SHA256SUMS` file. The x86_64 jobs and the publish job run on a self-host
 labeled `self-hosted`, `Linux`, and `X64`, which needs Docker for their containers; the
 aarch64 jobs run on GitHub's arm64 runners. Tags with a hyphen, such as `v0.2.0-beta.1`, become
 prereleases, which the install script skips.
+
+`.github/workflows/nix-cache.yml` builds the Nix package for x86_64 and aarch64 on
+each push to `main` and each `v*` tag, and pushes it to the
+[Nix binary cache](#nix-binary-cache). It needs a `SNOWSTEAD_TOKEN` repository secret
+that can write to the `rexia` cache. A new commit has no prebuilt package until its
+run finishes.
 
 ### Release signing
 

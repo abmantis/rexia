@@ -1,0 +1,53 @@
+name: Nix cache
+
+# Builds the Nix package and pushes it to the public Snowstead cache that
+# flake.nix points to. Runs on main as well as releases, because
+# `nix run github:hackrdotsh/rexia` builds the latest main.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  push:
+    name: Push (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      SNOWSTEAD_REV: 9b718359c6d84a00314f03235b46d91bf08cae94
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            extra-substituters = https://hackr.snowstead.com/rexia
+            extra-trusted-public-keys = snowstead-1-189-01a29cc9-9b94-7159-a6fb-5da51f637d88:jnFq/VmcVbV+rigVh/kJF512EIuFDtGVLwM9pPwzLUI=
+
+      - name: Build Rexia
+        run: nix build --print-build-logs --out-link rexia .#rexia
+
+      # Pushed along with Rexia, so later runs download it.
+      - name: Build the Snowstead CLI
+        run: nix build --out-link snowstead "github:Polymath-AS/snowstead/$SNOWSTEAD_REV"
+
+      - name: Push to the cache
+        env:
+          SNOWSTEAD_URL: https://api.snowstead.com
+          SNOWSTEAD_TOKEN: ${{ secrets.SNOWSTEAD_TOKEN }}
+        run: ./snowstead/bin/snowstead push rexia ./rexia ./snowstead

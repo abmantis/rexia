@@ -7,6 +7,11 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A public binary cache for Nix, so `nix run` can download Rexia for x86_64 and
+  aarch64 instead of compiling it. The README has the setup.
+
 ## [0.9.0] - 2026-12-21
 
 ### Added
