@@ -8,6 +8,7 @@ use crate::{
         host::{BlockState, HostModel},
         view::Window as ViewWindow,
     },
+    settings::SidebarView,
     sound::{self, Cue},
     ui::{
         components::{heading, small_icon_button, title},
@@ -391,14 +392,14 @@ impl Workspace {
 
     pub(super) fn render_sidebar_activity(
         &self,
-        below_sessions: bool,
+        divided: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let motion = self.status_motion(cx);
         // Across the top or bottom, each program is one chip: its icon, title and mark, with
         // the rest in its tooltip.
-        let horizontal = self.sidebar_horizontal() && !below_sessions;
+        let horizontal = self.sidebar_horizontal();
         let rows = self.activity_rows();
         let mut list = super::sidebar::sidebar_list(horizontal, if horizontal { 6. } else { 2. });
         let mut last_group = None;
@@ -540,13 +541,8 @@ impl Workspace {
         }
         let content = super::sidebar::sidebar_list(horizontal, if horizontal { 10. } else { 6. })
             .relative()
-            .when(below_sessions, |d| {
-                d.flex_none()
-                    .pt(px(10.))
-                    .border_t(theme.border_width)
-                    .border_color(theme.overlay(0.12))
-                    .child(self.track_bounds("activity-below-sessions".into(), cx))
-            })
+            .map(|d| super::sidebar_views::divide(d, divided, horizontal, theme))
+            .child(self.track_bounds("activity-view".into(), cx))
             .flex_none()
             .child(
                 div()
@@ -564,18 +560,12 @@ impl Workspace {
                     .child(
                         small_icon_button(
                             "activity-close",
-                            if below_sessions { "x" } else { "server" },
+                            "x",
                             theme.text_muted,
                             theme,
-                            cx.listener(move |ws, _, _, cx| {
+                            cx.listener(|ws, _, _, cx| {
                                 ws.update_settings(
-                                    |s| {
-                                        if below_sessions {
-                                            s.interface.activity_below_sessions = false;
-                                        } else {
-                                            s.interface.activity_view = false;
-                                        }
-                                    },
+                                    |s| s.interface.show_view(SidebarView::Activity, false),
                                     cx,
                                 );
                             }),
@@ -584,11 +574,7 @@ impl Workspace {
                     ),
             )
             .child(list);
-        if below_sessions {
-            content.into_any_element()
-        } else {
-            self.sidebar_scroll("sidebar-activity", div().child(content), theme, cx)
-        }
+        content.into_any_element()
     }
 }
 

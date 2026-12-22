@@ -43,6 +43,7 @@ pub mod shortcuts_page;
 mod sidebar;
 mod sidebar_tree;
 mod sidebar_view;
+mod sidebar_views;
 pub mod sidebar_width;
 mod ssh;
 pub mod ssh_questions;
@@ -76,7 +77,7 @@ use crate::{
     },
     settings::{
         FadeInactive, FontSmoothing, HighlightAnimation, HostConfig, PaneHeaders, PaneStyle,
-        Settings, SidebarEdge,
+        Settings, SidebarEdge, SidebarView,
     },
 };
 pub use actions::{Outcome, Target};
@@ -316,6 +317,9 @@ pub struct Workspace {
     /// Sessions whose tabs this window asked for, by host and session ID.
     loaded_sessions: HashSet<(String, String)>,
     host_filter_open: bool,
+    views_menu_open: bool,
+    /// The view being dragged in that menu, and whether it has moved.
+    view_drag: Option<(SidebarView, bool)>,
     /// The Settings choice whose menu is open, by its row's ID.
     settings_choice: Option<&'static str>,
     /// The Settings slider being dragged.
@@ -583,6 +587,8 @@ impl Workspace {
             pending_tab: None,
             loaded_sessions: HashSet::new(),
             host_filter_open: false,
+            views_menu_open: false,
+            view_drag: None,
             settings_choice: None,
             slider_drag: None,
             host_drag: None,
@@ -2827,8 +2833,8 @@ impl Render for Workspace {
         let docked_drawn = docked_shown || slide.is_some_and(|(showing, _)| !showing);
         let floating_drawn = floats && (self.reveal.sidebar || self.sidebar_sliding_out());
         let sidebar_drawn = docked_drawn || floating_drawn;
-        let activity_only = self.settings.interface.activity_view;
-        let sidebar_target = (sidebar_drawn && !activity_only)
+        let sessions_shown = self.settings.interface.view_shown(SidebarView::Sessions);
+        let sidebar_target = (sidebar_drawn && sessions_shown)
             .then(|| {
                 model
                     .selected

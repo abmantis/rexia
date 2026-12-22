@@ -21,7 +21,6 @@ pub fn group(path: &str) -> &'static str {
         if field.starts_with("highlight") || field.starts_with("fade") {
             "active-pane"
         } else if field.starts_with("sidebar")
-            || field.starts_with("activity_")
             || field.starts_with("tab_icon")
             || matches!(
                 field,
@@ -189,16 +188,6 @@ const NAMES: &[(&str, &str, &str)] = &[
         "interface.cycle_all_hosts",
         "cycle-all-hosts",
         "Cycle sessions on all hosts",
-    ),
-    (
-        "interface.activity_view",
-        "activity-view",
-        "Show activity in the sidebar",
-    ),
-    (
-        "interface.activity_below_sessions",
-        "activity-below-sessions",
-        "Show Activity below Sessions",
     ),
     ("interface.pane_style", "pane-style", "Pane style"),
     (

@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Harness, Sessions, desktop::Desktop, focused_text};
-use rexia::rex::host::HostCommand;
+use rexia::{rex::host::HostCommand, settings::SidebarView};
 use serde_json::json;
 
 fn paste_and_run(h: &mut Harness, session: &str, block: &str, line: &str) {
@@ -115,13 +115,13 @@ fn background_attention_notifies_badges_and_clicks_through() {
     assert_eq!(marks, vec![None, Some("Question")]);
     assert_eq!(h.workspace(|ws| ws.unseen_attention()), 1);
 
-    // The combined layout puts Activity below Sessions and persists the choice.
-    assert!(h.workspace(|ws| ws.element_bounds("activity-below-sessions").is_none()));
+    // Shown after Sessions, Activity goes below them, and the choice persists.
+    assert!(h.workspace(|ws| ws.element_bounds("activity-view").is_none()));
     let window = h.window;
     h.cx.update(|cx| {
         window
             .update(cx, |ws, _, cx| {
-                ws.update_settings(|s| s.interface.activity_below_sessions = true, cx);
+                ws.update_settings(|s| s.interface.show_view(SidebarView::Activity, true), cx);
             })
             .unwrap();
     });
@@ -136,31 +136,40 @@ fn background_attention_notifies_badges_and_clicks_through() {
         .to_owned();
     let (sidebar, tab, activity) = h.wait_ui("Sessions with Activity below", |ws| {
         Some((
-            ws.element_bounds("sessions-sidebar")?,
+            ws.element_bounds("sidebar-list")?,
             ws.element_bounds(&format!("side-tab:{tab_id}"))?,
-            ws.element_bounds("activity-below-sessions")?,
+            ws.element_bounds("activity-view")?,
         ))
     });
     assert!(activity.origin.y >= tab.origin.y + tab.size.height);
-    let midpoint = sidebar.origin.y + sidebar.size.height / 2.;
+    // It starts halfway down, past the filter, when the sessions are fewer than that.
+    let from_middle = activity.origin.y - (sidebar.origin.y + sidebar.size.height / 2.);
     assert!(
-        (activity.origin.y - midpoint).abs() <= gpui::px(1.),
-        "Activity starts at {:?}, expected {midpoint:?}",
-        activity.origin.y,
+        from_middle >= gpui::px(0.) && from_middle <= gpui::px(48.),
+        "Activity starts {from_middle:?} past the middle",
     );
     assert!(
         rexia::settings::Settings::load(&settings_path)
             .unwrap()
             .interface
-            .activity_below_sessions
+            .view_shown(SidebarView::Activity)
     );
     h.screenshot("notify-activity-below-sessions");
 
-    // The standalone Activity view still works.
-    h.run("client.sidebar.activity.toggle", json!({}));
-    assert!(h.workspace(|ws| ws.settings.interface.activity_view));
+    // Activity alone, without Sessions.
+    h.cx.update(|cx| {
+        window
+            .update(cx, |ws, _, cx| {
+                ws.update_settings(|s| s.interface.show_view(SidebarView::Sessions, false), cx);
+            })
+            .unwrap();
+    });
     h.screenshot("notify-activity");
-    assert!(h.workspace(|ws| ws.element_bounds("activity-below-sessions").is_none()));
+    h.pump();
+    assert!(h.workspace(|ws| ws.element_bounds("sessions-view").is_none()));
+    h.run("client.sidebar.activity.toggle", json!({}));
+    h.pump();
+    assert!(h.workspace(|ws| ws.element_bounds("activity-view").is_none()));
 
     // Clicking the notification shows its tab, which counts as seeing it.
     desktop.click(note.id);

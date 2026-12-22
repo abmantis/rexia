@@ -9,6 +9,7 @@ use crate::{
         stream::copy_mode::{Command as CopyCommand, Motion, SelectionKind},
         view::{self, View},
     },
+    settings::SidebarView,
     ui::{actions, keys, terminal::TerminalPane, titles},
 };
 use gpui::{ClipboardItem, Context, Entity, Focusable, KeyDownEvent, Window};
@@ -1029,13 +1030,15 @@ impl Workspace {
             "client.tab_style.toggle" => self.toggle_sidebar_edge(cx),
             "client.sidebar.activity.toggle" => {
                 let interface = &mut self.settings.interface;
-                interface.activity_view = !interface.activity_view;
+                let shown = interface.view_shown(SidebarView::Activity);
+                interface.show_view(SidebarView::Activity, !shown);
                 self.save_settings();
                 self.show_sidebar(cx);
             }
             "client.sidebar.activity.by_session" | "client.sidebar.activity.by_priority" => {
-                let interface = &mut self.settings.interface;
-                interface.activity_view = true;
+                self.settings
+                    .interface
+                    .show_view(SidebarView::Activity, true);
                 self.save_settings();
                 self.show_sidebar(cx);
             }

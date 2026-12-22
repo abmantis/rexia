@@ -1677,24 +1677,6 @@ impl Workspace {
                 theme,
                 cx,
             ),
-                    self.toggle_row(
-                "activity-view",
-                "Show activity in the sidebar",
-                "List programs that report status instead of sessions.",
-                |s| s.interface.activity_view,
-                |s, v| s.interface.activity_view = v,
-                theme,
-                cx,
-            ),
-                    self.toggle_row(
-                "activity-below-sessions",
-                "Show Activity below Sessions",
-                "Applies in the Sessions view, down a side.",
-                |s| s.interface.activity_below_sessions,
-                |s, v| s.interface.activity_below_sessions = v,
-                theme,
-                cx,
-            ),
                     ]);
                     rows
                 },

@@ -13,8 +13,11 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   lens. Settings › Interface › Sidebar › Chromatic aberration under the glow turns it off.
 - Give each host its own space: the sidebar shows one host at a time, along any edge. Switch
   with the host icons at its end, between New Session and Add Host, each marked with its
-  programs' most urgent status, or swipe sideways on the sidebar. Turn it on in Settings › Interface › Sidebar › Separate
-  hosts into spaces.
+  programs' most urgent status, or swipe sideways on the sidebar. Turn it on in Settings ›
+  Interface › Sidebar › Separate hosts into spaces.
+- Choose the sidebar's views, and their order, from a menu beside the host filter: Sessions
+  and Activity, each shown or hidden. It replaces the two Activity settings, whose choices
+  carry over.
 
 ### Changed
 

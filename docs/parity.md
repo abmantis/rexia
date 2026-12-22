@@ -151,9 +151,10 @@ Working:
   Fonts and Powerline icons that intentionally overhang. ISO/JIS keys retain their physical identities.
   macOS-specific layout switching is not reproduced on Linux.
 
-- **Settings → Interface → Show Activity below Sessions** starts Activity halfway down
-  the sidebar, or below Sessions if that list extends farther. Both sections scroll
-  together. The Activity-only view is still available.
+- The menu beside the host filter lists the sidebar's views. Its checkboxes show or hide
+  each, and dragging a row, or its arrows, reorders them. The views scroll together, one
+  after another down a side and across the top or bottom. Activity right after Sessions
+  starts halfway down the sidebar, or below Sessions if that list extends farther.
 
 - Settings → Client & Hosts lets you choose, change, or clear a local image for each
   host. Icons appear next to host names in the Sessions sidebar. GIFs play only for

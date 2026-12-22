@@ -106,10 +106,6 @@ impl Workspace {
         if !self.settings.interface.sidebar_filter {
             return;
         }
-        if self.settings.interface.activity_view {
-            self.settings.interface.activity_view = false;
-            self.save_settings();
-        }
         self.show_sidebar(cx);
         let handle = gpui::Focusable::focus_handle(self.filter.input.read(cx), cx);
         window.focus(&handle, cx);
