@@ -20,6 +20,15 @@
 //! - `bounds`: the strip along the edge, as deep as the light reaches at the swell.
 //! - `corner_radii`: the swell's center along the edge, its width before and after that,
 //!   and the least the light reaches in, clockwise from the top left.
+//!
+//! `outer_shadow` is the shadow a rounded rectangle casts around itself. GPUI's own are
+//! filled shapes, which darken what's under a translucent element too:
+//!
+//! - `border_color`: the marker.
+//! - `background`: the shadow's color, its alpha the shadow's strength where it's darkest.
+//! - `bounds`: the rectangle grown by the shadow's reach.
+//! - `corner_radii`: the rectangle's radius, how far down the shadow falls, nothing, and its
+//!   reach, clockwise from the top left.
 use gpui::{
     BorderStyle, Bounds, Corners, Edges, Hsla, PaintQuad, Pixels, Point, Size, px, quad,
 };
@@ -100,6 +109,36 @@ pub fn edge_swell(
             h: SWELL_HUE,
             l: edge.min(3) as f32 / 4.,
             a: swell.strength.clamp(0., 1.),
+            ..MARKER
+        },
+        BorderStyle::Solid,
+    )
+}
+
+/// The shadow marker's hue; its saturation is the glow's.
+const SHADOW_HUE: f32 = 0.381_966;
+
+/// The shadow `bounds` casts around itself, falling `drop` lower than it and gone `reach`
+/// away.
+pub fn outer_shadow(
+    bounds: Bounds<Pixels>,
+    radius: Pixels,
+    drop: Pixels,
+    reach: Pixels,
+    color: Hsla,
+) -> PaintQuad {
+    quad(
+        bounds.dilate(reach),
+        Corners {
+            top_left: radius,
+            top_right: drop,
+            bottom_right: px(0.),
+            bottom_left: reach,
+        },
+        color,
+        Edges::default(),
+        Hsla {
+            h: SHADOW_HUE,
             ..MARKER
         },
         BorderStyle::Solid,

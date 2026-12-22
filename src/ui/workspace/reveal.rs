@@ -3,7 +3,7 @@
 //! toward the pointer as it approaches; or only after Reveal Sidebar.
 use super::{Workspace, edge_glow::EdgeGlow, header_reveal::HeaderReveal, motion};
 use crate::{
-    settings::{SidebarBehavior, SidebarEdge},
+    settings::{PaneStyle, SidebarBehavior, SidebarEdge},
     ui::theme::Theme,
 };
 use gpui::{
@@ -20,8 +20,9 @@ const SLACK: f32 = 12.;
 const GLOW_ROOM: f32 = 8.;
 /// How far the pointer moves along the edge before the glow is aimed again.
 pub(super) const GLOW_STEP: f32 = 2.;
-/// The space between a floating sidebar and the window's edges.
-const FLOAT_MARGIN: f32 = 8.;
+/// How far a floating sidebar's shadow reaches, and how far below it that falls.
+const SHADOW_REACH: f32 = 140.;
+const SHADOW_DROP: f32 = 12.;
 
 /// The floating sidebar sliding in from its edge or back out to it.
 #[derive(Clone, Copy, Debug)]
@@ -142,8 +143,8 @@ impl Workspace {
     fn sidebar_rest(&self) -> (f32, f32, f32, f32) {
         let window = self.reveal.window;
         let (width, height) = (f32::from(window.width), f32::from(window.height));
-        let side = FLOAT_MARGIN + self.sidebar_width();
-        let bar = FLOAT_MARGIN + self.sidebar_bar_height();
+        let side = self.float_margin() + self.sidebar_width();
+        let bar = self.float_margin() + self.sidebar_bar_height();
         match self.settings.interface.sidebar_edge {
             SidebarEdge::Left => (0., 0., side, height),
             SidebarEdge::Right => (width - side, 0., width, height),
@@ -329,10 +330,23 @@ impl Workspace {
         tab_height + 16.
     }
 
-    /// The floating sidebar's radius. It lies over the corners of the panes, so it takes
-    /// their curve, or one inside it where the panes sit nearer the window's edge.
+    /// The space between a floating sidebar and the window's edges: a pixel less than leaves
+    /// it right over the panes' borders, or their headers where the panes nearly reach the
+    /// window's edge. Those would show through the soft pixels around its corners.
+    fn float_margin(&self) -> f32 {
+        match self.settings.interface.pane_style {
+            PaneStyle::Comfortable => self.pane_gap() - 1.,
+            PaneStyle::Compact => self.pane_gap() + super::HEADER_INSET - 1.,
+        }
+    }
+
+    /// The floating sidebar's radius, for its corners to share a center with those of the
+    /// panes under it, whichever of them is nearer the window's edge.
     fn float_radius(&self, theme: &Theme) -> Pixels {
-        let inside = px((FLOAT_MARGIN - self.pane_gap()).max(0.));
+        if theme.radius() == px(0.) {
+            return px(0.);
+        }
+        let inside = px(self.float_margin() - self.pane_gap());
         (theme.radius() - inside).max(theme.radius_small())
     }
 
@@ -346,7 +360,7 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let margin = px(FLOAT_MARGIN);
+        let margin = px(self.float_margin());
         let edge = self.settings.interface.sidebar_edge;
         let radius = self.float_radius(theme);
         let panel = div()
@@ -364,14 +378,28 @@ impl Workspace {
             } else {
                 theme.overlay(0.14)
             })
-            // Always shadowed, whatever popups do: it's what shows the sidebar floats.
-            .shadow_lg()
             .child(self.track_bounds("sidebar-float".into(), cx))
             .child(content);
         let blur = backdrop_blur(
             self.settings.interface.sidebar_opacity(),
             Corners::all(radius),
         );
+        // Always shadowed, whatever popups do: it's what shows the sidebar floats.
+        let shade = gpui::black().opacity(if theme.dark { 0.8 } else { 0.35 });
+        let shadow = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                window.paint_quad(gpui_wgpu::outer_shadow(
+                    bounds,
+                    radius,
+                    px(SHADOW_DROP),
+                    px(SHADOW_REACH),
+                    shade,
+                ));
+            },
+        )
+        .absolute()
+        .inset_0();
         let panel = div()
             .absolute()
             .map(|d| match edge {
@@ -385,13 +413,14 @@ impl Workspace {
                     .h(px(bar_height)),
             })
             .children(blur)
+            .child(shadow)
             .child(panel);
         let Some(slide) = self.reveal.slide.filter(Slide::running) else {
             return panel.into_any_element();
         };
         // Fully out, it sits just past the window's edge, shadow and all.
         let size = if edge.horizontal() { bar_height } else { width };
-        let out = size + FLOAT_MARGIN * 2.;
+        let out = size + self.float_margin() * 2.;
         let style = self.settings.interface.animation;
         panel
             .with_animation(

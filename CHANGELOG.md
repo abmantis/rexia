@@ -15,6 +15,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- A floating sidebar casts a deeper, softer shadow, which no longer darkens a translucent
+  one from behind.
 - A minimized floating window's chip shows its program's icon and status. On hover
   the title moves aside for Maximize, Dock and Close buttons, which act on every pane
   in the window, except that Maximize fills the tab with its first.
@@ -31,7 +33,7 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - A floating sidebar's corners match those of the panes under it, which no longer show
-  past them.
+  past them, and its background no longer squares them off.
 - The glow on a hover sidebar's edge fades smoothly, without stripes across it.
 - A floating window you've moved no longer jumps back for a moment before the server
   answers.

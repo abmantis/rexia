@@ -576,6 +576,9 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     if (is_edge_swell(quad.border_color)) {
         return edge_swell(input.position.xy, quad, input.background_solid);
     }
+    if (is_outer_shadow(quad.border_color)) {
+        return outer_shadow(input.position.xy, quad, input.background_solid);
+    }
 
     let background_color = gradient_color(quad.background, input.position.xy, quad.bounds,
         input.background_solid, input.background_color0, input.background_color1);
@@ -978,6 +981,33 @@ fn edge_swell(position: vec2<f32>, quad: Quad, color: vec4<f32>) -> vec4<f32> {
     // It falls off quickly at first and slowly at the end, so it has no visible limit.
     let fall = 1.0 - saturate(inward / depth);
     return dithered_light(position, color, level * fall * fall);
+}
+
+// Rexia: whether a quad asks for an outer shadow; see `edge_glow.rs`.
+fn is_outer_shadow(marker: Hsla) -> bool {
+    return abs(marker.h - 0.381966) < 1e-5 && abs(marker.s - 0.314159) < 1e-5;
+}
+
+// Rexia: the shadow a rounded rectangle casts around itself, and none under it.
+fn outer_shadow(position: vec2<f32>, quad: Quad, color: vec4<f32>) -> vec4<f32> {
+    let reach = quad.corner_radii.bottom_left;
+    let radius = quad.corner_radii.top_left;
+    let corners = Corners(radius, radius, radius, radius);
+    var caster = quad.bounds;
+    caster.origin += reach;
+    caster.size -= 2.0 * reach;
+    let outside = saturate(quad_sdf(position, caster, corners) + 0.5);
+    if (outside == 0.0) {
+        return vec4<f32>(0.0);
+    }
+    // Lit from above, it falls lower than what casts it.
+    caster.origin.y += quad.corner_radii.top_right;
+    let distance = max(quad_sdf(position, caster, corners), 0.0);
+    // The room left below for the drop is what the shadow has to fade out in.
+    let fall = 1.0 - saturate(distance / (reach - quad.corner_radii.top_right));
+    // Dark where it touches, then a wide soft fall that reaches nothing at the end.
+    let shade = 0.25 * exp(-20.0 * distance / reach) * fall + 0.75 * fall * fall;
+    return dithered_light(position, color, shade * outside);
 }
 
 // Rexia: `color` at the opacity `light`. Faint light has few levels of color to fade
