@@ -685,8 +685,10 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     let border_sdf = max(inner_sdf, outer_sdf);
 
     var color = background_color;
+    var edge_exponent = 1.0;
     if (border_sdf < antialias_threshold) {
         var border_color = input.border_color;
+        edge_exponent = border_edge_exponent(border_color);
 
         // Dashed border logic when border_style == 1
         if (quad.border_style == 1) {
@@ -886,10 +888,22 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
         // between the two as we slide inside the background.
         let blended_border = over(background_color, border_color);
         color = mix(background_color, blended_border,
-                    saturate(antialias_threshold - inner_sdf));
+                    pow(saturate(antialias_threshold - inner_sdf), edge_exponent));
     }
 
-    return blend_color(color, saturate(antialias_threshold - outer_sdf));
+    return blend_color(color,
+                       pow(saturate(antialias_threshold - outer_sdf), edge_exponent));
+}
+
+// Rexia: the exponent for the coverage of a border's antialiased pixels.
+//
+// Blending happens on gamma-encoded colors, where a light pixel that's half covered comes
+// out much darker than half as bright. Straight borders fill whole pixels, so only the
+// corners lose weight and look thinner. Raise the coverage of light borders to make up for
+// it: fully for opaque white, and less the darker or fainter the border is.
+fn border_edge_exponent(border_color: vec4<f32>) -> f32 {
+    let brightness = dot(border_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return mix(1.0, 1.0 / 2.2, saturate(sqrt(brightness) * border_color.a));
 }
 
 // Returns the dash velocity of a corner given the dash velocity of the two

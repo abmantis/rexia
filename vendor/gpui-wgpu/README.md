@@ -28,6 +28,12 @@ tab strip, pane headers and floating panes. A frame can have several.
 - `WgpuResources` owns the warp's and blur's pipelines, so device recovery
   rebuilds them.
 
+`src/shaders.wgsl` changes:
+
+- `border_edge_exponent` raises the coverage of a light border's antialiased pixels.
+  Blending on gamma-encoded colors dims them, which made rounded corners look
+  thinner than straight edges. `tests/border_corners.rs` compares the two.
+
 Keep the remaining upstream code unchanged. The crate's own tests need Zed's
 repository and don't run here; `tests/live_sidebar_edges.rs` checks the warp and
 the blur by comparing screenshots with and without each.
