@@ -12,9 +12,9 @@ use crate::{
     rex::stream::CursorShape,
     rex::{activity::ProgramState, host::HostCommand},
     settings::{
-        BlinkSpeed, FadeInactive, FontSmoothing, HighlightAnimation, HighlightColor,
-        NoticePosition, PaddingFill, PaneHeaders, PaneStyle, Settings, SidebarBehavior,
-        SidebarEdge, SidebarTabs, StateActivity, TextStyles,
+        ActivityDotPosition, BlinkSpeed, FadeInactive, FontSmoothing, HighlightAnimation,
+        HighlightColor, NoticePosition, PaddingFill, PaneHeaders, PaneStyle, Settings,
+        SidebarBehavior, SidebarEdge, SidebarTabs, StateActivity, TextStyles,
     },
     sound::{self, Cue},
     ui::{
@@ -2473,6 +2473,19 @@ impl Workspace {
                 "",
                 |s| s.notifications.activity_in_tabs,
                 |s, v| s.notifications.activity_in_tabs = v,
+                theme,
+                cx,
+            ),
+            self.choice_row(
+                "activity-dot-position",
+                "Activity dot position",
+                "Working dots always appear on the right.",
+                &[
+                    (ActivityDotPosition::OnIcon, "On icon"),
+                    (ActivityDotPosition::Right, "Right"),
+                ],
+                n.activity_dot_position,
+                |s, v| s.notifications.activity_dot_position = v,
                 theme,
                 cx,
             ),

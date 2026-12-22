@@ -699,6 +699,14 @@ impl Default for StateActivity {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityDotPosition {
+    #[default]
+    OnIcon,
+    Right,
+}
+
 /// Where notices float in the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -754,6 +762,7 @@ pub struct NotificationSettings {
     pub notice_position: NoticePosition,
     /// Show working dots and attention badges on tabs.
     pub activity_in_tabs: bool,
+    pub activity_dot_position: ActivityDotPosition,
     /// Keep tabs whose programs report idle in the activity list.
     pub include_idle: bool,
     /// Desktop notifications for program status while the pane isn't in view.
@@ -781,6 +790,7 @@ impl Default for NotificationSettings {
     fn default() -> Self {
         Self {
             activity_in_tabs: true,
+            activity_dot_position: ActivityDotPosition::default(),
             include_idle: false,
             system_notifications: true,
             badge: true,
@@ -1060,6 +1070,7 @@ mod tests {
         assert_eq!(Settings::load(&path).unwrap(), Settings::default());
         let mut settings = Settings::default();
         settings.interface.sidebar = false;
+        settings.notifications.activity_dot_position = ActivityDotPosition::Right;
         settings.terminal.font_size = Some(13.);
         settings.hosts.push(HostConfig {
             id: "studio".into(),
@@ -1077,6 +1088,10 @@ mod tests {
         assert_eq!(partial.hosts.len(), 1, "the local host is always there");
         std::fs::write(&path, "[notifications.done]\nsound = false\n").unwrap();
         let quiet = Settings::load(&path).unwrap();
+        assert_eq!(
+            quiet.notifications.activity_dot_position,
+            ActivityDotPosition::OnIcon
+        );
         assert!(!quiet.notifications.done.sound);
         assert!(
             quiet.notifications.done.notify,

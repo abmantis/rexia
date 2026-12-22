@@ -2548,19 +2548,22 @@ fn activity_mark(
     mark.into_any_element()
 }
 
+fn status_slot() -> gpui::Div {
+    // Three 4px dots, two 2.5px gaps and 2px of padding on each side.
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(21.))
+}
+
 fn working_dots(motion: &StatusMotion, theme: &Theme) -> AnyElement {
     let dots = (0..3).map(|index| {
         let opacity = motion.dot_opacity(index).unwrap_or(0.6);
         dot(theme.text, 4.).opacity(opacity)
     });
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(2.5))
-        .px(px(2.))
-        .children(dots)
-        .into_any_element()
+    status_slot().gap(px(2.5)).children(dots).into_any_element()
 }
 
 impl Workspace {

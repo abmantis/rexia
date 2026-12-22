@@ -7,6 +7,10 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Choose whether activity dots appear on the tab icon or on the right, where the working dots appear, in Settings → Notifications.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added
