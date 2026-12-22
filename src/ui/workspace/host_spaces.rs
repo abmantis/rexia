@@ -1,7 +1,7 @@
 //! Interface › Separate hosts into spaces: the sidebar shows the active host alone, as
 //! Zen's workspaces do. A row of the hosts' icons, each marked with its most urgent program
 //! status, switches between them, and so does a sideways swipe on the sidebar.
-use super::{SIDEBAR_HOVER, SIDEBAR_SELECTED, Workspace, gestures::Swipe, motion, tab_icons};
+use super::{SIDEBAR_HOVER, Workspace, gestures::Swipe, motion, tab_icons};
 use crate::{
     rex::{
         activity::ProgramState,
@@ -141,7 +141,7 @@ impl Workspace {
             .collect()
     }
 
-    /// The hosts' icons in a row, the active one in color; none without another to go to.
+    /// The hosts' icons in a row, the others fainter than the active one; none without another to go to.
     pub(super) fn render_space_switcher(
         &self,
         theme: &Theme,
@@ -173,7 +173,7 @@ impl Workspace {
                     if horizontal {
                         d.flex_none().max_w(px(BAR_WIDTH))
                     } else {
-                        d.flex_1().min_w_0()
+                        d.flex_initial().min_w_0()
                     }
                 })
                 .overflow_x_scroll()
@@ -200,8 +200,8 @@ impl Workspace {
             None => config.label.clone(),
         };
         // Hosts without an image show their initial, which tells them apart.
-        let face = match self.host_image(&config.id, active) {
-            Some(image) => image.grayscale(!active).into_any_element(),
+        let face = match self.host_icon(&config.id, active) {
+            Some(image) => image,
             None => div()
                 .text_size(px(13.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -223,21 +223,15 @@ impl Workspace {
             .justify_center()
             .opacity(match (active, online) {
                 (true, _) => 1.,
-                (false, true) => 0.6,
-                (false, false) => 0.3,
+                (false, true) => 0.4,
+                (false, false) => 0.2,
             })
             .child(face);
-        let fill = theme.overlay(SIDEBAR_SELECTED);
-        let ring = if active {
-            theme.sidebar.blend(fill)
-        } else {
-            theme.sidebar
-        };
         let marked = tab_icons::mark_icon(
             div().relative().flex_none().size(px(ICON_SIZE)).child(face),
             ICON_SIZE,
             mark.map(|(state, _)| state),
-            ring,
+            theme.sidebar,
             &self.status_motion(cx),
             theme,
         );
@@ -251,8 +245,7 @@ impl Workspace {
             .size(px(BUTTON_SIZE))
             .rounded(theme.radius_small())
             .cursor_pointer()
-            .when(active, |d| d.bg(fill))
-            .when(!active, |d| d.hover(|d| d.bg(theme.overlay(SIDEBAR_HOVER))))
+            .hover(|d| d.bg(theme.overlay(SIDEBAR_HOVER)))
             .focusable()
             .tab_index(0)
             .border_1()

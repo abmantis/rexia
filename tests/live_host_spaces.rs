@@ -127,6 +127,14 @@ fn each_host_gets_a_space_reached_by_its_icon_or_a_swipe() {
     assert_eq!(shown(&mut h), (0, [true, false]));
 
     h.screenshot("host-spaces-idle");
+    let (first, last) = h.workspace(|ws| {
+        let icon = |key| ws.element_bounds(key).unwrap();
+        (icon("space:test"), icon("space:other"))
+    });
+    let middle = f32::from(first.left() + last.right()) / 2.;
+    let width = h.workspace(|ws| ws.settings.interface.sidebar_width);
+    assert!((middle - width / 2.).abs() < 1., "centered: {middle}");
+
     // Its icon, and swipes both ways, wrapping around.
     click(&mut h, "space:other");
     assert_eq!(shown(&mut h), (1, [false, true]));

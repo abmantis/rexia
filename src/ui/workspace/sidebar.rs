@@ -412,15 +412,11 @@ impl Workspace {
                 .relative()
                 .child(self.track_bounds(id.into(), cx))
         };
-        div()
+        let buttons = div()
             .flex()
-            .flex_none()
             .items_center()
             .justify_end()
             .gap(px(2.))
-            .when(!self.sidebar_horizontal(), |d| d.h(px(36.)))
-            .px(px(10.))
-            .children(spaces)
             .child(
                 button("sidebar-new-session", "copy-plus")
                     .tooltip(self.tip("session.new", None))
@@ -430,7 +426,22 @@ impl Workspace {
                 button("sidebar-add-host", "world-plus")
                     .tooltip(self.tip("client.host.add", None))
                     .on_click(cx.listener(|ws, _, window, cx| ws.open_add_host(window, cx))),
-            )
+            );
+        let footer = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.))
+            .px(px(10.));
+        if self.sidebar_horizontal() {
+            return footer.children(spaces).child(buttons.flex_none());
+        }
+        // Equal room on both sides centers the spaces, until they need the empty side's.
+        footer
+            .h(px(36.))
+            .child(div().flex_1())
+            .children(spaces)
+            .child(buttons.flex_1().min_w(px(54.)))
     }
 
     /// The sidebar's color at its chosen opacity; it lies under the panes too.
