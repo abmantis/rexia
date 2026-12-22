@@ -32,10 +32,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Reads the cache through Snowstead's API address. Cloudflare remembers misses
+      # on the public address, so looking there before the upload would hide new
+      # builds from everyone for up to an hour or so.
       - uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
-            extra-substituters = https://hackr.snowstead.com/rexia
+            extra-substituters = https://api.snowstead.com/hackr/rexia
             extra-trusted-public-keys = snowstead-1-189-01a29cc9-9b94-7159-a6fb-5da51f637d88:jnFq/VmcVbV+rigVh/kJF512EIuFDtGVLwM9pPwzLUI=
 
       - name: Build Rexia
