@@ -30,6 +30,7 @@ icons![
     "copy",
     "copy-plus",
     "device-desktop",
+    "donut",
     "dots",
     "download",
     "eye",

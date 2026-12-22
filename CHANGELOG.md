@@ -12,6 +12,11 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The panes' colors split apart under a hover sidebar's or tab strip's glow, as through a
   lens. Settings › Interface › Sidebar › Chromatic aberration under the glow turns it off.
 
+### Changed
+
+- A working program's tab shows a turning donut on its icon, where the other status marks
+  are, instead of dots after its title.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added

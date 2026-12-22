@@ -7,7 +7,7 @@ use super::{
     dragging, hover_card, muted_mark, sidebar::sidebar_list, tab_icons,
 };
 use crate::{
-    rex::{activity::ProgramState, host::HostModel, view::View},
+    rex::{host::HostModel, view::View},
     ui::{
         components::{heading, small_icon_button},
         icons::icon,
@@ -651,10 +651,6 @@ impl Workspace {
                     .when(self.tab_muted(index, window.id()), |d| {
                         d.child(muted_mark(theme.text_muted, theme))
                     })
-                    .children(
-                        mark.filter(|(state, _)| *state == ProgramState::Working)
-                            .map(|(state, badge)| activity_mark(state, badge, &motion, theme)),
-                    )
                     // Close, shown while the pointer is on the row.
                     .when(selected, |d| {
                         d.child(
