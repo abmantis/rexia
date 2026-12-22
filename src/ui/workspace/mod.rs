@@ -319,6 +319,8 @@ pub struct Workspace {
     /// A host being dragged in Settings: where it was, and where it would drop.
     host_drag: Option<(usize, usize)>,
     sessions_scroll: gpui::ScrollHandle,
+    /// The minimized windows' chips the pointer has been over, by layer.
+    chip_hovers: HashMap<String, minimized::ChipHover>,
     sidebar_scroll_target: Option<String>,
     sidebar_scroll_pending: bool,
     /// Git branches by directory, with when each was read, for sessions' subtitles.
@@ -575,6 +577,7 @@ impl Workspace {
             slider_drag: None,
             host_drag: None,
             sessions_scroll: gpui::ScrollHandle::new(),
+            chip_hovers: HashMap::new(),
             sidebar_scroll_target: None,
             sidebar_scroll_pending: false,
             branches: RefCell::default(),
@@ -1785,7 +1788,7 @@ impl Workspace {
         if let Some(Drag::Divider { divider, .. }) = &self.drag {
             area = area.child(divider_guide(divider, theme));
         }
-        area = area.children(self.render_minimized(&window, model, theme, cx));
+        area = area.children(self.render_minimized(&window, model, gpui_window, theme, cx));
         (area.into_any_element(), shared_actions)
     }
 

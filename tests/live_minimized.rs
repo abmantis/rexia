@@ -1,6 +1,6 @@
 //! The chips of minimized floating windows, against a real Rex server named by
-//! REXIA_TEST_SERVER: each shows its program's status, and on hover the buttons that
-//! maximize, dock or close it, in space it already had.
+//! REXIA_TEST_SERVER: each shows its program's status, and on hover makes way for the
+//! buttons that maximize, dock or close it, without changing size.
 mod common;
 
 use common::{Harness, Sessions, differing, focused_text};
@@ -9,6 +9,7 @@ use gpui::{
     PlatformInput, Point, point, px,
 };
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 fn pointer(h: &mut Harness, position: Point<Pixels>) {
     h.input(PlatformInput::MouseMove(MouseMoveEvent {
@@ -93,6 +94,11 @@ fn chips_show_status_and_maximize_dock_or_close() {
     pointer(&mut h, point(px(500.), px(200.)));
     let resting = h.screenshot("minimized");
     pointer(&mut h, chip.center());
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(400) {
+        std::thread::sleep(Duration::from_millis(16));
+        h.pump();
+    }
     let hovered = h.screenshot("minimized-hover");
     assert!(differing(&resting, &hovered, buttons) > 50);
     assert_eq!(bounds(&mut h, "minimized", &layer), chip);
