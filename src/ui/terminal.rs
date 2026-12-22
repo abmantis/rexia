@@ -169,7 +169,7 @@ fn padding_fills(
 }
 
 /// Cut a rectangle out without overlapping the remaining pieces.
-fn outside(area: Bounds<Pixels>, cut: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
+pub(super) fn outside(area: Bounds<Pixels>, cut: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
     let cut = area.intersect(&cut);
     if cut.size.width <= px(0.) || cut.size.height <= px(0.) {
         return vec![area];

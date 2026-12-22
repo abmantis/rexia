@@ -1,11 +1,11 @@
 //! Floating windows resize by their edges and corners, against a real Rex server named by
-//! REXIA_TEST_SERVER. The border glows while the pointer is on one.
+//! REXIA_TEST_SERVER. The border glows near the pointer while it's on one.
 mod common;
 
 use common::{Harness, Sessions, differing, focused_text};
 use gpui::{
     Bounds, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    PlatformInput, Point, point, px,
+    PlatformInput, Point, point, px, size,
 };
 use rexia::rex::view::Rect;
 use serde_json::Value;
@@ -94,21 +94,32 @@ fn floating_windows_resize_by_edges_and_corners() {
     frames(&mut h, 500);
     let start = frame(&mut h, &layer);
 
-    // On an edge, the whole border lights up, and it goes dark again once clear of it.
+    // On an edge, the border near the pointer lights up, and the light follows it.
     pointer(&mut h, start.center(), false);
     frames(&mut h, 400);
     let dark = h.screenshot("layer-resize-away");
     let edge = point(start.right() - px(4.), start.center().y);
+    let around = |at: Point<Pixels>| Bounds::centered_at(at, size(px(40.), px(40.)));
+    let upper = edge - point(px(0.), start.size.height / 2. - px(40.));
     pointer(&mut h, edge, false);
     frames(&mut h, 400);
     let glowing = h.screenshot("layer-resize-glow");
+    let near = differing(&dark, &glowing, around(edge));
+    assert!(near > 1000);
+    assert!(differing(&dark, &glowing, around(upper)) < near / 10);
     let mut far_side = start;
     far_side.size.width = px(12.);
-    assert!(differing(&dark, &glowing, far_side) > 1000);
+    assert_eq!(differing(&dark, &glowing, far_side), 0);
+    pointer(&mut h, upper, false);
+    let followed = h.screenshot("layer-resize-followed");
+    assert!(differing(&dark, &followed, around(upper)) > 1000);
+    assert!(differing(&dark, &followed, around(edge)) < near / 10);
+
+    // Clear of the edge, it goes dark again.
     pointer(&mut h, start.center(), false);
     frames(&mut h, 400);
     let after = h.screenshot("layer-resize-left");
-    assert_eq!(differing(&dark, &after, far_side), 0);
+    assert_eq!(differing(&dark, &after, around(upper)), 0);
 
     // The right edge moves alone.
     drag(&mut h, edge, point(px(-120.), px(50.)));

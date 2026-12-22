@@ -1,14 +1,15 @@
 //! Resizing floating windows by their edges and corners. With the pointer on one, the
-//! window's border lights up with a bloom around it, and the pointer shows which way it
-//! resizes.
+//! border near it lights up with a bloom around it, fading along the border with distance
+//! and following the pointer, whose cursor shows which way the window resizes.
 use super::{Drag, Workspace, floating_layout, motion::HoverFade};
 use crate::{
     rex::view::{self, Rect},
-    ui::theme::Theme,
+    ui::{terminal::outside, theme::Theme},
 };
 use gpui::{
     AnyElement, BorderStyle, Bounds, Context, CursorStyle, Hsla, IntoElement, MouseButton,
-    MouseDownEvent, Pixels, SharedString, Window, canvas, div, outline, prelude::*, px, relative,
+    MouseDownEvent, MouseMoveEvent, Pixels, Point, SharedString, Window, canvas, div, outline,
+    point, prelude::*, px, relative,
 };
 use std::time::{Duration, Instant};
 
@@ -25,9 +26,16 @@ const PENDING: Duration = Duration::from_secs(1);
 const BLOOM: f32 = 22.;
 const BLOOM_INWARD: f32 = 0.45;
 /// The bloom is this many strokes over each other, each wider than the last.
-const BLOOM_STROKES: usize = 16;
-const BLOOM_OPACITY: f32 = 0.05;
-const LINE_OPACITY: f32 = 0.9;
+const BLOOM_STROKES: usize = 12;
+const BLOOM_OPACITY: f32 = 0.066;
+const LINE_OPACITY: f32 = 0.95;
+/// How far from the pointer the light has mostly faded, and the most that is of the
+/// window's size, which keeps the opposite edge of a small one dark.
+const SPREAD: f32 = 110.;
+const SPREAD_SHARE: f32 = 0.28;
+/// The light fades to nothing over this many spreads, in this many steps.
+const FADE_REACH: f32 = 2.;
+const FADE_STEPS: usize = 40;
 
 /// The edges a handle moves: one, or two at a corner.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,6 +74,25 @@ impl Sides {
             _ if self.left == self.top => CursorStyle::ResizeUpLeftDownRight,
             _ => CursorStyle::ResizeUpRightDownLeft,
         }
+    }
+
+    /// The point on the border at `bounds` that's nearest `at`, which can have been dragged
+    /// away from it.
+    fn nearest(self, bounds: Bounds<Pixels>, at: Point<Pixels>) -> Point<Pixels> {
+        let axis = |at: Pixels, start: Pixels, end: Pixels, low: bool, high: bool| {
+            let reach = px(CORNER);
+            if low {
+                at.clamp(start, start + reach)
+            } else if high {
+                at.clamp(end - reach, end)
+            } else {
+                at.clamp(start, end)
+            }
+        };
+        point(
+            axis(at.x, bounds.left(), bounds.right(), self.left, self.right),
+            axis(at.y, bounds.top(), bounds.bottom(), self.top, self.bottom),
+        )
     }
 }
 
@@ -117,6 +144,10 @@ impl Resize {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct LayerHover {
     on: Option<Sides>,
+    /// The handle the glow is on, which outlasts the pointer's stay as it fades.
+    lit: Sides,
+    /// Where the pointer last was on it.
+    at: Point<Pixels>,
     fade: HoverFade,
 }
 
@@ -208,7 +239,14 @@ impl Workspace {
         ((width * columns).clamp(0.05, 1.), height.min(1.))
     }
 
-    fn layer_hovered(&mut self, layer: &str, on: Option<Sides>, cx: &mut Context<Self>) {
+    /// The pointer came onto the handle `on` of `layer`, or left its handles, at `at`.
+    fn layer_hovered(
+        &mut self,
+        layer: &str,
+        on: Option<Sides>,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let hover = self.layer_hovers.get(layer).copied();
         // While it's being resized, the glow stays wherever the pointer gets to.
         let over = on.is_some() || self.resizing(layer);
@@ -220,15 +258,26 @@ impl Workspace {
                 started: Instant::now(),
             },
         };
+        let (lit, at) = match (on, hover) {
+            (None, Some(hover)) => (hover.lit, hover.at),
+            _ => (on.unwrap_or_default(), at),
+        };
         self.layer_hovers
-            .insert(layer.to_owned(), LayerHover { on, fade });
+            .insert(layer.to_owned(), LayerHover { on, lit, at, fade });
         cx.notify();
+    }
+
+    /// The pointer moved along a handle of `layer`, or is dragging one.
+    pub(super) fn move_layer_glow(&mut self, layer: &str, at: Point<Pixels>) {
+        if let Some(hover) = self.layer_hovers.get_mut(layer) {
+            hover.at = at;
+        }
     }
 
     /// A resize ended: the glow goes too, unless the pointer is still on a handle.
     pub(super) fn layer_released(&mut self, layer: &str, cx: &mut Context<Self>) {
         if let Some(hover) = self.layer_hovers.get(layer) {
-            self.layer_hovered(layer, hover.on, cx);
+            self.layer_hovered(layer, hover.on, hover.at, cx);
         }
     }
 
@@ -245,18 +294,21 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let id = layer.layer_id.clone()?;
-        let hover = self.layer_hovers.get(&id).map(|hover| hover.fade);
-        let (level, moving) = self.hover_level(hover, cx);
+        let hover = self.layer_hovers.get(&id).copied();
+        let (level, moving) = self.hover_level(hover.map(|hover| hover.fade), cx);
         if moving {
             window.request_animation_frame();
         }
         // The window's edge is half a gap inside its slot.
         let edge = gap / 2.;
-        let glow = (level > 0.).then(|| {
+        let glow = hover.filter(|_| level > 0.).map(|hover| {
             let (color, radius) = (theme.primary, theme.radius());
             canvas(
                 |_, _, _| (),
-                move |bounds, _, window, _| paint_glow(bounds, radius, color, level, window),
+                move |bounds, _, window, _| {
+                    let center = hover.lit.nearest(bounds, hover.at);
+                    paint_glow(bounds, radius, center, color, level, window)
+                },
             )
             .absolute()
             .top(px(edge))
@@ -270,7 +322,7 @@ impl Workspace {
             let along = start + px(CORNER);
             let corner = (sides.left || sides.right) && (sides.top || sides.bottom);
             let thickness = px(if corner { CORNER } else { GRIP });
-            let (hovered, pressed) = (id.clone(), id.clone());
+            let (hovered, passed, pressed) = (id.clone(), id.clone(), id.clone());
             let session = session.to_owned();
             div()
                 .id(SharedString::from(format!("resize-{name}-{id}")))
@@ -287,14 +339,19 @@ impl Workspace {
                 })
                 .cursor(sides.cursor())
                 .block_mouse_except_scroll()
-                .on_hover(cx.listener(move |ws, over: &bool, _, cx| {
+                .on_hover(cx.listener(move |ws, over: &bool, window, cx| {
+                    let at = window.mouse_position();
                     let on = ws.layer_hovers.get(&hovered).and_then(|hover| hover.on);
                     // Moving to the next handle, this one may hear last that it was left.
                     if *over {
-                        ws.layer_hovered(&hovered, Some(sides), cx);
+                        ws.layer_hovered(&hovered, Some(sides), at, cx);
                     } else if on == Some(sides) {
-                        ws.layer_hovered(&hovered, None, cx);
+                        ws.layer_hovered(&hovered, None, at, cx);
                     }
+                }))
+                .on_mouse_move(cx.listener(move |ws, event: &MouseMoveEvent, _, cx| {
+                    ws.move_layer_glow(&passed, event.position);
+                    cx.notify();
                 }))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -326,32 +383,79 @@ impl Workspace {
 }
 
 /// A bright line along the window's edge, and strokes over it that widen as they add up to
-/// less, which makes light falling off either side.
+/// less, which makes light falling off either side. GPUI has no radial gradient to fade it
+/// away from `center`, so it's drawn in rings around there, each dimmer than the last.
 fn paint_glow(
     bounds: Bounds<Pixels>,
     radius: Pixels,
+    center: Point<Pixels>,
     color: Hsla,
     level: f32,
     window: &mut Window,
 ) {
-    let mut stroke = |outward: Pixels, inward: Pixels, opacity: f32| {
-        let quad = outline(
-            bounds.dilate(outward),
-            color.opacity(opacity * level),
-            BorderStyle::Solid,
-        );
+    let stroke = |outward: Pixels, inward: Pixels, opacity: f32| {
         let radius = if radius > px(0.) {
             radius + outward
         } else {
             px(0.)
         };
-        window.paint_quad(quad.border_widths(outward + inward).corner_radii(radius));
+        let stroke = outline(
+            bounds.dilate(outward),
+            color.opacity(opacity * level),
+            BorderStyle::Solid,
+        );
+        stroke.border_widths(outward + inward).corner_radii(radius)
     };
-    for index in 1..=BLOOM_STROKES {
-        let reach = BLOOM * (index as f32 / BLOOM_STROKES as f32).powf(1.6);
-        stroke(px(reach), px(reach * BLOOM_INWARD), BLOOM_OPACITY);
+    let mut strokes: Vec<_> = (1..=BLOOM_STROKES)
+        .map(|index| {
+            let reach = BLOOM * (index as f32 / BLOOM_STROKES as f32).powf(1.6);
+            stroke(px(reach), px(reach * BLOOM_INWARD), BLOOM_OPACITY)
+        })
+        .collect();
+    strokes.push(stroke(px(0.), px(1.5), LINE_OPACITY));
+
+    let lit = bounds.dilate(px(BLOOM));
+    let unlit = Bounds::from_corners(
+        bounds.origin + point(px(BLOOM), px(BLOOM)),
+        bounds.bottom_right() - point(px(BLOOM), px(BLOOM)),
+    );
+    let spread = |length: Pixels| (length * SPREAD_SHARE).clamp(px(BLOOM), px(SPREAD));
+    let (across, down) = (spread(bounds.size.width), spread(bounds.size.height));
+    // The rings meet on device pixels, as masks grow to cover any they touch.
+    let scale = window.scale_factor();
+    let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
+    let ring = |step: usize| {
+        let reach = FADE_REACH * step as f32 / FADE_STEPS as f32;
+        let half = point(across * reach, down * reach);
+        let (from, to) = (center - half, center + half);
+        Bounds::from_corners(
+            point(snap(from.x), snap(from.y)),
+            point(snap(to.x), snap(to.y)),
+        )
+    };
+    let inside = point(px(0.25 / scale), px(0.25 / scale));
+    for step in 0..FADE_STEPS {
+        let light = fade(FADE_REACH * (step as f32 + 0.5) / FADE_STEPS as f32);
+        let tiles = outside(ring(step + 1), ring(step));
+        for tile in tiles.into_iter().filter(|tile| {
+            tile.intersects(&lit)
+                && !(unlit.contains(&tile.origin) && unlit.contains(&tile.bottom_right()))
+        }) {
+            let mask = Bounds::from_corners(tile.origin + inside, tile.bottom_right() - inside);
+            window.with_content_mask(Some(gpui::ContentMask { bounds: mask }), |window| {
+                for stroke in &strokes {
+                    let mut stroke = stroke.clone();
+                    stroke.border_color = stroke.border_color.opacity(light);
+                    window.paint_quad(stroke);
+                }
+            });
+        }
     }
-    stroke(px(0.), px(1.5), LINE_OPACITY);
+}
+
+/// How much light is left this many spreads from the pointer.
+fn fade(distance: f32) -> f32 {
+    (-distance * distance).exp()
 }
 
 #[cfg(test)]
@@ -391,6 +495,24 @@ mod tests {
         let corner = sides(false, true, false, true);
         assert_near(resize(corner, 9., 9.), 0.2, 0.2, 0.8, 0.8);
         assert_near(resize(corner, -9., -9.), 0.2, 0.2, 0.1, 0.2);
+    }
+
+    #[test]
+    fn the_far_side_of_a_window_stays_dark() {
+        assert_eq!(fade(0.), 1.);
+        assert!(fade(FADE_REACH) < 0.02, "it ends without a visible step");
+        const { assert!(1. / SPREAD_SHARE > FADE_REACH) };
+    }
+
+    #[test]
+    fn the_glow_stays_on_the_edge_being_dragged() {
+        let bounds = Bounds::from_corners(point(px(0.), px(0.)), point(px(200.), px(100.)));
+        let right = sides(false, true, false, false);
+        let nearest = right.nearest(bounds, point(px(20.), px(60.)));
+        assert_eq!(nearest, point(px(200. - CORNER), px(60.)));
+        let corner = sides(true, false, true, false);
+        let nearest = corner.nearest(bounds, point(px(-50.), px(5.)));
+        assert_eq!(nearest, point(px(0.), px(5.)));
     }
 
     #[test]

@@ -1277,6 +1277,7 @@ impl Workspace {
             _ => None,
         };
         let mut send = None;
+        let mut glowing = None;
         match &mut self.drag {
             Some(Drag::Divider {
                 session,
@@ -1301,6 +1302,7 @@ impl Workspace {
                 }
             }
             Some(Drag::Layer {
+                layer_id,
                 origin,
                 bounds,
                 resize,
@@ -1310,6 +1312,7 @@ impl Workspace {
                 let (dx, dy) = (fx - sx, fy - sy);
                 if let Some(resize) = resize {
                     *bounds = resize.apply(*origin, dx, dy);
+                    glowing = Some(layer_id.clone());
                 } else {
                     bounds.x = (origin.x + dx).clamp(0., 1. - origin.w);
                     bounds.y = (origin.y + dy).clamp(0., 1. - origin.h);
@@ -1319,6 +1322,9 @@ impl Workspace {
         }
         if let Some((method, payload)) = send {
             self.call(method, payload);
+        }
+        if let Some(layer) = glowing {
+            self.move_layer_glow(&layer, event.position);
         }
         cx.notify();
     }

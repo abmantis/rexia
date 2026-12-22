@@ -10,7 +10,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Resize a floating window by dragging any edge or corner. With the pointer on one, the
-  window's border glows and the pointer shows which way it resizes.
+  border near it glows, fading with distance, and the cursor shows which way the
+  window resizes.
 
 ### Changed
 
