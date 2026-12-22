@@ -36,6 +36,31 @@ fn pane_text(host: &HostHandle, block: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Paste `line` into a terminal and press Enter: a line break inside a paste doesn't run it.
+fn run_line(host: &HostHandle, session: &str, block: &str, line: &str) {
+    for (method, payload) in [
+        (
+            "block.event",
+            json!({"session_id": session, "block_id": block,
+                "event": {"type": "paste", "payload": {"text": line}}}),
+        ),
+        (
+            "client.key",
+            json!({"session_id": session, "block_id": block,
+                "key": {"key": "enter", "mods": "", "text": "\r", "unshifted_codepoint": 13,
+                    "action": "press"}}),
+        ),
+    ] {
+        host.send(HostCommand::Input {
+            session_id: session.into(),
+            block_id: block.into(),
+            method,
+            payload,
+            claim: true,
+        });
+    }
+}
+
 /// Destroys the test's session even when an assertion fails partway.
 struct Cleanup<'a> {
     host: &'a HostHandle,
@@ -101,14 +126,7 @@ fn host_streams_types_splits_and_cleans_up() {
         cell_width: 9,
         cell_height: 18,
     });
-    host.send(HostCommand::Input {
-        session_id: session.clone(),
-        block_id: block.clone(),
-        method: "block.event",
-        payload: json!({"session_id": session, "block_id": block,
-            "event": {"type": "paste", "payload": {"text": "echo rexia-live-output\r"}}}),
-        claim: true,
-    });
+    run_line(&host, &session, &block, "echo rexia-live-output");
     // Only the command's output is a line of exactly these words; the typed line has `echo`.
     wait_for(&host, "the echoed output", |_| {
         let text = pane_text(&host, &block);
@@ -155,14 +173,12 @@ fn host_streams_types_splits_and_cleans_up() {
 
     // Programs report status over OSC 7501; the server relays it as block events. A record
     // lasts as long as the process that reported it, so the reporter stays alive.
-    host.send(HostCommand::Input {
-        session_id: session.clone(),
-        block_id: block.clone(),
-        method: "block.event",
-        payload: json!({"session_id": session, "block_id": block,
-            "event": {"type": "paste", "payload": {"text": "sh -c 'printf \"\\033]7501;state=blocked:kind=question:app=rexia-test\\033\\\\\\\\\"; sleep 30'\r"}}}),
-        claim: true,
-    });
+    run_line(
+        &host,
+        &session,
+        &block,
+        "sh -c 'printf \"\\033]7501;state=blocked:kind=question:app=rexia-test\\033\\\\\\\\\"; sleep 30'",
+    );
     let badge = wait_for(&host, "program status", |m| {
         m.blocks.get(&block)?.status().map(|r| r.badge())
     });

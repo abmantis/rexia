@@ -31,7 +31,8 @@ fn kitty_images_from_a_program_draw_in_the_pane() {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/kitty_images.py"
     );
-    h.type_text(&format!("python3 {script}"));
+    // It stays running, so no prompt is drawn over its last line.
+    h.type_text(&format!("sh -c 'python3 {script}; sleep 60'"));
     h.press("enter");
     h.wait("the program to finish", |m| {
         focused_text(m)

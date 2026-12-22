@@ -712,6 +712,7 @@ def verify_floating_resize(binary, directory, display, x, launch, rex, server):
     )
     config = directory / "settings.toml"
     config.write_text(
+        'remote_control = true\n'
         '[interface]\nsidebar = false\nanimation = "off"\npane_style = "comfortable"\n'
     )
     env = dict(os.environ, DISPLAY=display, XDG_CONFIG_HOME=str(directory / "config"))
@@ -757,17 +758,33 @@ def verify_floating_resize(binary, directory, display, x, launch, rex, server):
         # The terminal origin is consistently inset; its right edge is rounded to whole cells.
         return attrs.x + stretches[1][0] - inset
 
+    def drag(start, end):
+        x.drag(start, end, y)
+        park()
+
+    def park():
+        # Off the divider, whose glow would tint the colors `spans` looks for.
+        x.motion(x.display, -1, attrs.x + 20, attrs.y + attrs.height - 20, 0)
+        x.sync(x.display, 0)
+        time.sleep(0.2)
+
+    y = attrs.y + attrs.height // 2
+    wait("the floating terminals to draw", spans)
+    park()
     initial = wait("both floating terminals", spans)
     inset = initial[0][0] - round(attrs.width * 0.2)
-    y = attrs.y + attrs.height // 2
     edge = attrs.x + initial[-1][1]
     x.snapshot(window, directory / "before-drag.ppm", attrs.width, attrs.height // 2)
     print(
         f"X11 drag from ({divider(initial)}, {y}) in window at ({attrs.x}, {attrs.y})",
         flush=True,
     )
-    x.drag(divider(initial), edge - 35, y)
-    first_ratio = split()["ratio"]
+    drag(divider(initial), edge - 35)
+    # The release reaches the server a moment after the pointer stops.
+    first_ratio = wait(
+        "the dragged ratio on the server",
+        lambda: ratio if (ratio := split()["ratio"]) != 0.5 else None,
+    )
     print(f"X11 floating resize: saved ratio={first_ratio:.4f}", flush=True)
     assert 0.60 < first_ratio < 0.80, (
         "floating divider did not move to the header width floor"
@@ -782,17 +799,22 @@ def verify_floating_resize(binary, directory, display, x, launch, rex, server):
     )
     right_width = round(attrs.width * 0.8) + attrs.x - divider(first)
     print(f"X11 right pane stopped at {right_width}px (with gutters)", flush=True)
-    assert 210 <= right_width <= 218
+    # A header at its narrowest, 198px, with the gap and borders around it.
+    floor = 208
+    assert abs(right_width - floor) <= 4
     x.snapshot(window, directory / "right-limit.ppm", attrs.width, attrs.height // 2)
 
-    x.drag(divider(first), edge - 5, y)
+    drag(divider(first), edge - 5)
     assert abs(split()["ratio"] - first_ratio) < 0.001, (
         "dragging farther shrank the header"
     )
     assert divider(spans()) == divider(first), "the divider drifted past the floor"
 
-    x.drag(divider(first), attrs.x + initial[0][0] + 5, y)
-    last_ratio = split()["ratio"]
+    drag(divider(first), attrs.x + initial[0][0] + 5)
+    last_ratio = wait(
+        "the reversed ratio on the server",
+        lambda: ratio if (ratio := split()["ratio"]) < 0.5 else None,
+    )
     assert 0.20 < last_ratio < 0.40
     last = wait(
         "both terminal frames after reversing the drag",
@@ -803,7 +825,7 @@ def verify_floating_resize(binary, directory, display, x, launch, rex, server):
         ),
     )
     left_width = divider(last) - attrs.x - round(attrs.width * 0.2)
-    assert 210 <= left_width <= 218
+    assert abs(left_width - floor) <= 4
     print(
         f"X11 left pane stopped at {left_width}px (with gutters), saved ratio={last_ratio:.4f}",
         flush=True,
@@ -835,8 +857,11 @@ def verify_floating_resize(binary, directory, display, x, launch, rex, server):
         lambda: (current := spans()) and divider(current) == divider(last),
     )
 
-    # Zoom is the middle of the five inline buttons, 80 px left of the split line.
-    x.click(divider(last) - 80, attrs.y + 217)
+    # Zoom is the middle of the five inline buttons, 71 px left of the split line: past half
+    # the gap, the border, the island's insets, and two 22 px buttons with their gaps.
+    # The 36 px header starts under the window's own half gap and border.
+    top = attrs.y + round(attrs.height * 0.2)
+    x.click(divider(last) - 71, top + 5 + 18)
     wait(
         "the narrow header's inline Zoom button",
         lambda: tab().get("zoomed_block_id") == left_block,

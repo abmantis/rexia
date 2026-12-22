@@ -263,7 +263,11 @@ impl Harness {
             if let Some(value) = check(&self.host.snapshot()) {
                 return value;
             }
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {what}; the pane shows:\n{}",
+                focused_text(&self.host.snapshot())
+            );
             let _ = self.host.wake.recv_timeout(Duration::from_millis(50));
         }
     }

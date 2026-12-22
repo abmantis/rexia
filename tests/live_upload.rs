@@ -73,18 +73,19 @@ fn drop_files(h: &mut Harness, files: Vec<PathBuf>) {
     }));
 }
 
-/// The path the terminal last typed for a file named `name`, read off the screen. The
-/// terminal escapes spaces with backslashes, as a shell reads them.
+/// The path the terminal last typed for a file named `name`, read off the screen. One with
+/// spaces is in single quotes, as a shell reads it.
 fn typed_path(text: &str, name: &str) -> Option<String> {
     let joined = text.replace('\n', "");
-    let escaped = name.replace(' ', "\\ ");
-    let end = joined.rfind(&escaped)? + escaped.len();
-    let bytes = joined.as_bytes();
-    let mut start = end - escaped.len();
-    while start > 0 && !(bytes[start - 1] == b' ' && (start < 2 || bytes[start - 2] != b'\\')) {
-        start -= 1;
-    }
-    Some(joined[start..end].replace("\\ ", " "))
+    let end = joined.rfind(name)? + name.len();
+    let before = &joined[..end - name.len()];
+    let start = if name.contains(' ') {
+        joined[end..].starts_with('\'').then_some(())?;
+        before.rfind('\'')? + 1
+    } else {
+        before.rfind(' ').map_or(0, |space| space + 1)
+    };
+    Some(joined[start..end].to_owned())
 }
 
 #[test]

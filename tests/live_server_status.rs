@@ -36,7 +36,7 @@ fn server_section_shows_status_version_and_compatibility() {
     unsafe { std::env::set_var("REXIA_REX", &rex) };
     h.run("client.settings", json!({}));
 
-    // The installed rex is the one running: compatible, nothing to do.
+    // The installed rex is the one running: compatible, or newer than rexia, which is fine too.
     let current = report(&mut h);
     let line = h.workspace(|ws| ws.server_status_line());
     let version = current.version.as_ref().unwrap()["rex_version"].clone();
@@ -46,7 +46,10 @@ fn server_section_shows_status_version_and_compatibility() {
     println!("findings: {found:?}");
     assert!(line.starts_with("Running on this computer for"), "{line}");
     assert_eq!(current.installed.as_deref(), version.as_str());
-    assert!(matches!(found.as_slice(), [Finding::Compatible { .. }]));
+    assert!(matches!(
+        found.as_slice(),
+        [Finding::Compatible { .. } | Finding::NewerServer { .. }]
+    ));
     h.screenshot("settings-server");
 
     // After an update, the installed rex is newer than the server still running.
