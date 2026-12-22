@@ -707,10 +707,8 @@ impl Workspace {
                         })
                     })
                     .when(selected && hover, |d| {
-                        d.hoverable_tooltip(
-                            self.hover_card(hover_card::CardTarget::Tab(window_id.clone()), cx),
-                        )
-                        .tooltip_show_delay(hover_card::SHOW_DELAY)
+                        d.hoverable_tooltip(self.hover_card(window_id.clone(), cx))
+                            .tooltip_show_delay(hover_card::SHOW_DELAY)
                     })
                     .relative()
                     .child(self.track_bounds(format!("side-tab:{window_id}"), cx))

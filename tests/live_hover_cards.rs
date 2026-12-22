@@ -1,7 +1,7 @@
 //! Hover cards, against a real Rex server named by REXIA_TEST_SERVER: resting on a tab in
 //! the background shows each of its panes with what its programs report (sub-agents each
 //! on their own line, with messages and progress) and its directory; clicking a pane in
-//! the card goes to it; resting on a pane header's title shows that pane alone.
+//! the card goes to it; resting on a pane header's title shows no card.
 mod common;
 
 use common::{Harness, Sessions, focused_text};
@@ -9,10 +9,7 @@ use gpui::{
     Bounds, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, point, px,
 };
-use rexia::{
-    rex::host::HostModel,
-    ui::workspace::hover_card::{CardTarget, ShownCard},
-};
+use rexia::{rex::host::HostModel, ui::workspace::hover_card::ShownCard};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -40,8 +37,8 @@ fn bounds(h: &mut Harness, key: &str) -> Bounds<Pixels> {
     h.wait_ui(&format!("{key} drawn"), move |ws| ws.element_bounds(&key))
 }
 
-/// Rest the pointer on `at` and return the card that appears.
-fn rest_on(h: &mut Harness, at: Point<Pixels>) -> (CardTarget, Vec<String>) {
+/// Rest the pointer on `at` and return the card that appears, if any: its tab and lines.
+fn rest_on(h: &mut Harness, at: Point<Pixels>) -> Option<(String, Vec<String>)> {
     // Away first, long enough for an open card to close.
     move_to(h, point(px(WIDTH / 2.), px(HEIGHT - 40.)));
     h.cx.advance_clock(Duration::from_millis(1000));
@@ -51,21 +48,18 @@ fn rest_on(h: &mut Harness, at: Point<Pixels>) -> (CardTarget, Vec<String>) {
     // GPUI's test clock moves only when told to.
     h.cx.advance_clock(Duration::from_millis(600));
     h.pump();
-    let early = h.cx.update(|cx| cx.global::<ShownCard>().target.clone());
+    let early = h.cx.update(|cx| cx.global::<ShownCard>().tab.clone());
     assert_eq!(early, None, "cards are still hidden at 600 ms");
     h.cx.advance_clock(Duration::from_millis(60));
     h.pump();
     h.cx.update(|cx| {
         let card = cx.global::<ShownCard>();
-        (
-            card.target.clone().expect("a hover card"),
-            card.lines.clone(),
-        )
+        card.tab.clone().map(|tab| (tab, card.lines.clone()))
     })
 }
 
 #[test]
-fn tabs_and_pane_headers_show_hover_cards() {
+fn tabs_show_hover_cards_and_pane_headers_dont() {
     let Some(address) = common::server() else {
         return;
     };
@@ -136,9 +130,9 @@ fn tabs_and_pane_headers_show_hover_cards() {
 
     // Resting on the first tab shows both its panes.
     let tab = bounds(&mut h, &format!("side-tab:{first_tab}"));
-    let (target, lines) = rest_on(&mut h, tab.center());
-    println!("tab card {target:?}:\n  {}", lines.join("\n  "));
-    assert_eq!(target, CardTarget::Tab(first_tab.clone()));
+    let (shown, lines) = rest_on(&mut h, tab.center()).expect("a hover card");
+    println!("tab card {shown}:\n  {}", lines.join("\n  "));
+    assert_eq!(shown, first_tab);
     assert!(lines.contains(&"builder: Working · Pushing image · 40%".to_owned()));
     assert!(lines.contains(&"reviewer: Needs approval · Approve deploy?".to_owned()));
     assert!(
@@ -176,24 +170,11 @@ fn tabs_and_pane_headers_show_hover_cards() {
     });
     println!("clicking the pane in the card went to it");
 
-    // A pane header's title shows that pane alone.
-    let header = bounds(&mut h, &format!("header:{reporter}"));
-    let (target, lines) = rest_on(&mut h, header.center());
-    println!("pane card {target:?}:\n  {}", lines.join("\n  "));
-    assert_eq!(target, CardTarget::Pane(reporter.clone()));
-    assert!(lines.contains(&"builder: Working · Pushing image · 40%".to_owned()));
-    assert!(lines.iter().any(|l| l.ends_with(&wanted)));
-    let header = bounds(&mut h, &format!("header:{other}"));
-    let (target, lines) = rest_on(&mut h, header.center());
-    println!("other pane card {target:?}: {lines:?}");
-    assert_eq!(
-        lines,
-        [wanted],
-        "the inherited directory title isn't repeated"
-    );
-    assert_eq!(target, CardTarget::Pane(other.clone()));
-    assert!(!lines.iter().any(|l| l.contains("builder")));
-    h.screenshot("hover-card-pane");
+    // A pane header already says what its pane is: no card.
+    for block in [&reporter, &other] {
+        let header = bounds(&mut h, &format!("header:{block}"));
+        assert_eq!(rest_on(&mut h, header.center()), None);
+    }
 
     let _ = std::fs::remove_dir_all(&dir);
     drop(sessions);

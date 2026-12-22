@@ -2038,7 +2038,8 @@ impl Workspace {
             .border_color(theme.border)
             .text_size(px(12.))
             .text_color(muted)
-            // The title and its activity: resting on them shows the pane's hover card.
+            // Dragging the header moves the pane.
+            .cursor_grab()
             .child(
                 div()
                     .id(SharedString::from(format!("header-title-{block_id}")))
@@ -2049,10 +2050,6 @@ impl Workspace {
                     .h_full()
                     .items_center()
                     .gap(px(6.))
-                    .hoverable_tooltip(
-                        self.hover_card(hover_card::CardTarget::Pane(block_id.to_owned()), cx),
-                    )
-                    .tooltip_show_delay(hover_card::SHOW_DELAY)
                     .relative()
                     .child(self.track_bounds(format!("header:{block_id}"), cx))
                     // A double-click on the title renames the pane.
@@ -2118,7 +2115,7 @@ impl Workspace {
         if let Some(layer) = floating {
             let layer_id = layer.to_owned();
             let session = session.to_owned();
-            header = header.cursor_move().on_mouse_down(
+            header = header.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |ws, event: &gpui::MouseDownEvent, _, cx| {
                     ws.drag = Some(Drag::Layer {
@@ -3057,6 +3054,7 @@ impl Render for Workspace {
             .children(self.render_quick_look(&theme, cx))
             .children(self.render_context_menu(&theme, cx))
             .children(self.render_drag(&theme))
+            .children(self.moving_pane().then(dragging::grabbing_cursor))
             .children(self.render_ssh_question(&theme, cx))
             .children(self.render_focus_trail(window, &theme, cx))
     }

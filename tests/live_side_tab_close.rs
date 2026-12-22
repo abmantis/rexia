@@ -48,7 +48,7 @@ fn tabs(m: &HostModel) -> Vec<String> {
 fn card(h: &mut Harness) -> bool {
     h.cx.update(|cx| {
         cx.try_global::<ShownCard>()
-            .is_some_and(|c| c.target.is_some())
+            .is_some_and(|c| c.tab.is_some())
     })
 }
 

@@ -12,6 +12,16 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A public binary cache for Nix, so `nix run` can download Rexia for x86_64 and
   aarch64 instead of compiling it. The README has the setup.
 
+### Changed
+
+- The pointer becomes an open hand over a pane header, and a closed one while you
+  drag the pane.
+
+### Removed
+
+- The card shown when resting the pointer on a pane header's title. It mostly
+  repeated the title over the terminal. Tabs keep theirs.
+
 ### Fixed
 
 - Rexia names itself after this computer in `rex client ls` until you choose a

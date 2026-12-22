@@ -270,7 +270,8 @@ Working:
   Mac's ⌘-drag), drops beside another pane on the side that lights up, onto another tab to
   move into it, or between tabs (or after the last) to become a tab of its own. A drag
   starts once the pointer moves a few pixels, carries the tab's or pane's title, and
-  Escape cancels it. Ctrl-click still opens a link, on release over the same cell, so a
+  Escape cancels it. The pointer is an open hand over a pane header and a closed one while
+  the pane moves. Ctrl-click still opens a link, on release over the same cell, so a
   Ctrl-drag that starts on one doesn't open it.
 
 - Mute Tab: right-clicking a tab in the sidebar opens its menu (Rename
@@ -285,8 +286,7 @@ Working:
   with each of its panes: its program and title, what each program reporting in it says
   (sub-agents on their own lines, with their state, message and progress), a terminal
   progress bar, and its directory. Clicking a pane in the card goes to it, switching tabs.
-  Resting on a pane header's title shows that pane's card. Cards follow the panes while
-  they're open, and stay open while the pointer moves into them.
+  Cards follow the panes while they're open, and stay open while the pointer moves into them.
 
 - Tooltips on buttons: resting the pointer on a button for half a second names what it
   does, with the keys bound to it in the keymap in use (so a shortcut changed with Change

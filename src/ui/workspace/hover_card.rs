@@ -1,6 +1,5 @@
 //! Hover cards: resting the pointer on a tab shows each of its panes' program, activity
-//! and directory, and on a pane header, that pane's. A pane in a tab's card is a button
-//! that goes to it. Cards follow the panes live while they're open.
+//! and directory. A pane in the card is a button that goes to it. Cards follow the panes live while they're open.
 use super::{Workspace, state_color};
 use crate::{
     rex::{activity::ProgramState, host::HostModel},
@@ -14,19 +13,11 @@ use serde_json::json;
 
 pub(super) const SHOW_DELAY: std::time::Duration = std::time::Duration::from_millis(650);
 
-/// What the card is about.
-#[derive(Clone, Debug, PartialEq)]
-pub enum CardTarget {
-    /// A tab, by its window id: every pane in it.
-    Tab(String),
-    /// One pane, by its block id.
-    Pane(String),
-}
-
 /// The card shown last, for tests: its text, line by line, and where each pane's row is.
 #[derive(Default)]
 pub struct ShownCard {
-    pub target: Option<CardTarget>,
+    /// The tab it's about, by its window id.
+    pub tab: Option<String>,
     pub lines: Vec<String>,
     pub rows: Vec<(String, Bounds<Pixels>)>,
 }
@@ -35,7 +26,8 @@ impl gpui::Global for ShownCard {}
 
 pub struct HoverCard {
     workspace: WeakEntity<Workspace>,
-    target: CardTarget,
+    /// The tab it's about, by its window id.
+    tab: String,
     _observe: Option<Subscription>,
 }
 
@@ -78,30 +70,18 @@ fn home_relative(path: &str, local: bool) -> String {
     path.to_owned()
 }
 
-fn panes_of(target: &CardTarget, model: &HostModel, local: bool) -> (String, Vec<PaneInfo>) {
+fn panes_of(tab: &str, model: &HostModel, local: bool) -> (String, Vec<PaneInfo>) {
     let Some(view) = model.view() else {
         return (String::new(), Vec::new());
     };
-    let window = match target {
-        CardTarget::Tab(id) => view.window(id),
-        CardTarget::Pane(block) => view.window_of(block),
-    };
-    let Some(window) = window else {
+    let Some(window) = view.window(tab) else {
         return (String::new(), Vec::new());
     };
-    let heading = match target {
-        CardTarget::Tab(_) => titles::tab_title(window, model),
-        CardTarget::Pane(_) => String::new(),
-    };
+    let heading = titles::tab_title(window, model);
     let panes = window
         .blocks()
         .filter_map(|block| {
             let id = block.block_id.clone()?;
-            if let CardTarget::Pane(only) = target
-                && *only != id
-            {
-                return None;
-            }
             let state = model.blocks.get(&id);
             let reports: Vec<Report> = state
                 .map(|s| {
@@ -183,14 +163,13 @@ impl Render for HoverCard {
         if obscures_interaction {
             if cx
                 .try_global::<ShownCard>()
-                .is_some_and(|s| s.target.is_some())
+                .is_some_and(|s| s.tab.is_some())
             {
                 cx.set_global(ShownCard::default());
             }
             return div().into_any_element();
         }
-        let (heading, panes) = panes_of(&self.target, &model, local);
-        let tab = matches!(self.target, CardTarget::Tab(_));
+        let (heading, panes) = panes_of(&self.tab, &model, local);
 
         // What the card says, for tests.
         let mut lines = Vec::new();
@@ -219,15 +198,15 @@ impl Render for HoverCard {
                 lines.push(directory.clone());
             }
         }
-        let target = self.target.clone();
+        let tab = self.tab.clone();
         let shown = cx.try_global::<ShownCard>();
-        if shown.is_none_or(|s| s.target.as_ref() != Some(&target) || s.lines != lines) {
+        if shown.is_none_or(|s| s.tab.as_ref() != Some(&tab) || s.lines != lines) {
             let rows = shown
-                .filter(|s| s.target.as_ref() == Some(&target))
+                .filter(|s| s.tab.as_ref() == Some(&tab))
                 .map(|s| s.rows.clone())
                 .unwrap_or_default();
             cx.set_global(ShownCard {
-                target: Some(target),
+                tab: Some(tab),
                 lines,
                 rows,
             });
@@ -236,12 +215,6 @@ impl Render for HoverCard {
         let mut card = div()
             .id("hover-card")
             .occlude()
-            .on_hover({
-                let workspace = self.workspace.clone();
-                move |hovered, _, cx| {
-                    let _ = workspace.update(cx, |ws, _| ws.reveal.headers.on_card = *hovered);
-                }
-            })
             .w(px(320.))
             .flex()
             .flex_col()
@@ -289,9 +262,9 @@ impl Render for HoverCard {
             let recorded = block.clone();
             let tracker = canvas(
                 move |bounds, _, cx| {
-                    let card = entity.read(cx).target.clone();
+                    let card = entity.read(cx).tab.clone();
                     if let Some(shown) = cx.try_global::<ShownCard>()
-                        && shown.target.as_ref() == Some(&card)
+                        && shown.tab.as_ref() == Some(&card)
                     {
                         let mut rows = shown.rows.clone();
                         rows.retain(|(id, _)| *id != recorded);
@@ -335,7 +308,7 @@ impl Render for HoverCard {
                                 .text_size(px(13.))
                                 .child(pane.title.clone()),
                         )
-                        .when(tab && pane.focused, |d| {
+                        .when(pane.focused, |d| {
                             d.child(
                                 div()
                                     .flex_none()
@@ -397,28 +370,26 @@ impl Render for HoverCard {
                         ),
                 );
             }
-            if tab {
-                row = row
-                    .cursor_pointer()
+            card = card.child(
+                row.cursor_pointer()
                     .hover(|d| d.bg(theme.overlay(0.08)))
-                    .on_click(cx.listener(move |card, _, _, cx| card.go_to(&block, cx)));
-            }
-            card = card.child(row);
+                    .on_click(cx.listener(move |card, _, _, cx| card.go_to(&block, cx))),
+            );
         }
         div().pl(px(8.)).pt(px(8.)).child(card).into_any_element()
     }
 }
 
 impl Workspace {
-    /// A hover card for a tab or pane, for `.hoverable_tooltip(...)`.
+    /// A hover card for a tab, by its window id, for `.hoverable_tooltip(...)`.
     pub(super) fn hover_card(
         &self,
-        target: CardTarget,
+        tab: String,
         cx: &Context<Self>,
     ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
         let workspace = cx.entity().downgrade();
         move |_, cx| {
-            let target = target.clone();
+            let tab = tab.clone();
             let workspace = workspace.clone();
             cx.new(|cx| {
                 let observe = workspace
@@ -426,7 +397,7 @@ impl Workspace {
                     .map(|ws| cx.observe(&ws, |_, _, cx| cx.notify()));
                 HoverCard {
                     workspace,
-                    target,
+                    tab,
                     _observe: observe,
                 }
             })

@@ -3,7 +3,7 @@
 //! its header or with Ctrl held anywhere over it, drops beside another pane, onto a tab to
 //! move there, or between tabs to become a tab of its own. A drag starts once the pointer
 //! moves a few pixels, shows where it will land, and Escape cancels.
-use super::Workspace;
+use super::{Drag, Workspace};
 use crate::{
     rex::{
         host::{HostCommand, TRANSFER_WINDOW_REVISION, shell_layout_for},
@@ -12,7 +12,8 @@ use crate::{
     ui::{theme::Theme, titles},
 };
 use gpui::{
-    AnyElement, Bounds, Context, Pixels, Point, deferred, div, point, prelude::*, px, size,
+    AnyElement, Bounds, Context, CursorStyle, Pixels, Point, canvas, deferred, div, point,
+    prelude::*, px, size,
 };
 use serde_json::json;
 use std::{
@@ -206,7 +207,22 @@ struct TabSpot {
     vertical: bool,
 }
 
+/// Keeps the closed hand while a pane moves, whatever the pointer passes over.
+pub(super) fn grabbing_cursor() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |_, _, window, _| window.set_window_cursor_style(CursorStyle::ClosedHand),
+    )
+    .absolute()
+}
+
 impl Workspace {
+    /// A pane is being dragged: a tiled one to a new place, or a floating one around.
+    pub(super) fn moving_pane(&self) -> bool {
+        matches!(self.dragging(), Some(Grab::Pane(_)))
+            || matches!(self.drag, Some(Drag::Layer { .. }))
+    }
+
     /// Whether a list runs across: everything along the top or bottom, and a session's
     /// tabs above the panes when the sidebar down a side lists sessions only.
     fn list_horizontal(&self, list: &SidebarList) -> bool {

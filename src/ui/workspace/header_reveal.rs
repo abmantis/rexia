@@ -32,8 +32,6 @@ pub struct HeaderReveal {
     revealed: Option<String>,
     /// Headers fading in or out, by pane.
     fades: HashMap<String, Slide>,
-    /// The pointer is on a hover card, which may have come from a header.
-    pub on_card: bool,
     _timer: Option<gpui::Task<()>>,
 }
 
@@ -167,21 +165,11 @@ impl Workspace {
     /// shows, and stays until the pointer is clear of it.
     fn track_header_pointer(&mut self, under: Option<(String, f32)>, cx: &mut Context<Self>) {
         let Some((block, down)) = under else {
-            if self.reveal.headers.hovered.is_none() {
-                return;
+            if self.reveal.headers.hovered.is_some() && self.context_menu.is_none() {
+                self.change_headers(|headers| headers.hovered = None, cx);
             }
-            // It may be on a hover card from the header, which hears of it after this.
-            let workspace = cx.entity().downgrade();
-            cx.defer(move |cx| {
-                let _ = workspace.update(cx, |ws, cx| {
-                    if !ws.reveal.headers.on_card && ws.context_menu.is_none() {
-                        ws.change_headers(|headers| headers.hovered = None, cx);
-                    }
-                });
-            });
             return;
         };
-        self.reveal.headers.on_card = false;
         let reveal = self.settings.interface.reveal_distance.max(1.);
         let reach = if self.reveal.headers.shows(&block) {
             reveal.max(HEADER_HEIGHT + SLACK)
@@ -277,7 +265,7 @@ impl Workspace {
             .left_0()
             .right_0()
             // An animation element would fade it too, but gives what's inside new
-            // identities as it ends, which drops a hover card or click under way.
+            // identities as it ends, which drops a tooltip or click under way.
             .opacity(opacity)
             // The terminal under it still scrolls.
             .block_mouse_except_scroll()

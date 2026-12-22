@@ -126,27 +126,6 @@ fn a_header_on_hover_floats_over_the_top_of_its_pane() {
     }));
     assert!(!shown(&mut h, &left), "leaving the window hides it");
 
-    // Resting on the title opens the pane's card, and moving onto the card keeps both.
-    // The card opens below and right of the pointer, where there's room for it.
-    let x = x - 100.;
-    pointer(&mut h, x, top + 14.);
-    pointer(&mut h, x + 1., top + 14.);
-    // GPUI's test clock moves only when told to.
-    h.cx.advance_clock(std::time::Duration::from_millis(700));
-    h.pump();
-    let card = h.cx.update(|cx| {
-        cx.try_global::<rexia::ui::workspace::hover_card::ShownCard>()
-            .is_some_and(|card| card.target.is_some())
-    });
-    assert!(card, "the header's hover card");
-    pointer(&mut h, x + 40., top + 28.);
-    frames(&mut h, 200);
-    h.screenshot("pane-header-card");
-    assert!(shown(&mut h, &right), "the card keeps its header");
-    pointer(&mut h, x, top + 500.);
-    frames(&mut h, 300);
-    assert!(!shown(&mut h, &right));
-
     // Reveal Pane Header floats it too, and a frame can blur both it and the sidebar.
     pointer(&mut h, 4., 400.);
     h.run("client.pane_header.reveal", Value::Null);
