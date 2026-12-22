@@ -13,6 +13,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   padding is narrower than the corner.
 - The mouse wheel scrolls the strips of theme cards in Settings › Themes. At either
   end of a strip, it scrolls the page.
+- In Settings, the − and + buttons keep the control's rounded ends when you hover
+  over them, and a character spacing of zero reads "0 px" instead of "+0 px".
 
 ## [0.10.0] - 2026-12-22
 

@@ -341,6 +341,14 @@ pub(crate) struct SliderDrag {
 const SLIDER_WIDTH: f32 = 160.;
 const SLIDER_KNOB: f32 = 14.;
 
+/// An offset in whole pixels: signed, unless it's zero.
+fn signed_px(value: f32) -> String {
+    match value.round() as i32 {
+        0 => "0 px".to_owned(),
+        value => format!("{value:+} px"),
+    }
+}
+
 /// A value between − and + buttons in one inset control.
 fn stepper(
     id: &str,
@@ -349,6 +357,7 @@ fn stepper(
     up: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
     theme: &Theme,
 ) -> Div {
+    // Clipping is square, so each button rounds its own outer corners to match the control.
     let step = |key: String, glyph: &'static str| {
         div()
             .id(SharedString::from(key))
@@ -369,7 +378,11 @@ fn stepper(
         .rounded(theme.radius())
         .bg(theme.overlay(0.06))
         .overflow_hidden()
-        .child(step(format!("{id}-down"), "minus").on_click(down))
+        .child(
+            step(format!("{id}-down"), "minus")
+                .rounded_l(theme.radius())
+                .on_click(down),
+        )
         .child(
             div()
                 .min_w(px(52.))
@@ -379,7 +392,11 @@ fn stepper(
                 .text_size(px(12.5))
                 .child(value),
         )
-        .child(step(format!("{id}-up"), "plus").on_click(up))
+        .child(
+            step(format!("{id}-up"), "plus")
+                .rounded_r(theme.radius())
+                .on_click(up),
+        )
 }
 
 pub(super) fn button(
@@ -2214,7 +2231,7 @@ impl Workspace {
             "character-spacing",
             "Character spacing",
             "",
-            format!("{:+.0} px", t.character_spacing),
+            signed_px(t.character_spacing),
             |s| s.terminal.character_spacing = (s.terminal.character_spacing - 1.).max(-4.),
             |s| s.terminal.character_spacing = (s.terminal.character_spacing + 1.).min(16.),
             theme,
