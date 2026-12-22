@@ -132,7 +132,13 @@ fn muted_tabs_stay_quiet_and_keep_their_mark() {
     println!("tab menu: {menu:?}");
     assert_eq!(
         menu,
-        ["Rename Tab…", "Mute Tab", "Close Other Tabs", "Close Tab"]
+        [
+            "Rename Tab…",
+            "Mute Tab",
+            "Add to Workspace…",
+            "Close Other Tabs",
+            "Close Tab"
+        ]
     );
     let shortcut = h.workspace(|ws| ws.context_menu_shortcut("Mute Tab").map(str::to_owned));
     assert_eq!(shortcut.as_deref(), Some("Ctrl+Alt+M"));

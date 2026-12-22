@@ -162,7 +162,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn render_sessions_header(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_sessions_header(
+        &self,
+        window: &gpui::Window,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let sidebar = &self.state.sidebar;
         let label = if sidebar.online_only {
             "Online Hosts".to_owned()
@@ -191,30 +196,30 @@ impl Workspace {
         } else {
             theme.text_muted
         };
-        let trigger = filter_button("host-filter", theme)
-            .role(Role::Button)
-            .aria_label(format!("Filter hosts: {label}"))
-            .aria_expanded(self.host_filter_open)
-            .flex_none()
-            .h(px(28.))
-            .gap(px(2.))
-            .when(self.host_filter_open, |d| d.bg(theme.overlay(0.08)))
-            .tooltip(crate::ui::components::tooltip(label, None))
-            .child(icon("server").size(px(14.)).text_color(tint))
-            .child(
-                icon(if self.host_filter_open {
-                    "chevron-up"
-                } else {
-                    "chevron-down"
-                })
-                .size(px(10.))
-                .text_color(tint),
-            )
-            .child(self.track_bounds("host-filter".into(), cx))
-            .on_click(cx.listener(|ws, _, _, cx| {
-                ws.host_filter_open = !ws.host_filter_open;
-                cx.notify();
-            }));
+        let hosts = self.header_menu(
+            "host-filter",
+            "server",
+            label.clone(),
+            format!("Filter hosts: {label}"),
+            tint,
+            self.host_filter_open
+                .then(|| self.render_host_filter(theme, cx)),
+            |ws| ws.host_filter_open = !ws.host_filter_open,
+            theme,
+            cx,
+        );
+        let views = self.header_menu(
+            "sidebar-views",
+            "layout-rows",
+            "Sidebar Views".into(),
+            "Sidebar Views".into(),
+            theme.text_muted,
+            self.views_menu_open
+                .then(|| self.render_views_menu(window, theme, cx)),
+            |ws| ws.views_menu_open = !ws.views_menu_open,
+            theme,
+            cx,
+        );
         let heading = div()
             .flex()
             .items_center()
@@ -232,21 +237,96 @@ impl Workspace {
                         .child("DEV"),
                 )
             })
-            .child(
-                div()
-                    .relative()
-                    .child(trigger)
-                    .when(self.host_filter_open, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .top_full()
-                                .right_0()
-                                .child(self.render_host_filter(theme, cx)),
-                        )
-                    }),
-            );
+            .child(views)
+            .child(hosts);
         div().flex().flex_col().gap(px(6.)).child(heading)
+    }
+
+    /// A button in the sidebar's header with a menu under it, drawn while it's open.
+    #[allow(clippy::too_many_arguments)]
+    fn header_menu(
+        &self,
+        id: &'static str,
+        name: &'static str,
+        tooltip: String,
+        label: String,
+        tint: gpui::Hsla,
+        menu: Option<AnyElement>,
+        toggle: fn(&mut Self),
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = menu.is_some();
+        let trigger = filter_button(id, theme)
+            .role(Role::Button)
+            .aria_label(label)
+            .aria_expanded(open)
+            .flex_none()
+            .h(px(28.))
+            .gap(px(2.))
+            .when(open, |d| d.bg(theme.overlay(0.08)))
+            .tooltip(crate::ui::components::tooltip(tooltip, None))
+            .child(icon(name).size(px(14.)).text_color(tint))
+            .child(
+                icon(if open { "chevron-up" } else { "chevron-down" })
+                    .size(px(10.))
+                    .text_color(tint),
+            )
+            .child(self.track_bounds(id.into(), cx))
+            .on_click(cx.listener(move |ws, _, _, cx| {
+                toggle(ws);
+                cx.notify();
+            }));
+        div().relative().child(trigger).children(menu.map(|menu| {
+            div().absolute().top_full().right_0().child(
+                deferred(
+                    anchored()
+                        .anchor(gpui::Anchor::TopRight)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(div().pt(px(4.)).child(menu)),
+                )
+                .with_priority(2),
+            )
+        }))
+    }
+
+    /// The surface of a menu under the header's button `button`, which toggles it itself.
+    pub(super) fn header_menu_surface(
+        &self,
+        id: &'static str,
+        button: &'static str,
+        close: fn(&mut Self),
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .occlude()
+            .w(px(240.))
+            .flex()
+            .flex_col()
+            .py(px(5.))
+            .bg(theme.surface_high)
+            .rounded(theme.radius())
+            .border(theme.border_width)
+            .border_color(if theme.popup_borders {
+                theme.border
+            } else {
+                theme.overlay(0.1)
+            })
+            .when(theme.popup_shadows, |d| d.shadow_lg())
+            .text_size(px(13.))
+            .text_color(theme.text)
+            .on_mouse_down_out(cx.listener(move |ws, event: &gpui::MouseDownEvent, _, cx| {
+                if ws
+                    .element_bounds(button)
+                    .is_some_and(|button| button.contains(&event.position))
+                {
+                    return;
+                }
+                close(ws);
+                cx.notify();
+            }))
     }
 
     /// The host filter, as a menu under its button: All Hosts and Online Hosts, then each
@@ -291,35 +371,14 @@ impl Workspace {
                 ws.state.sidebar.online_only = !ws.state.sidebar.online_only;
                 ws.sidebar_state_changed(cx);
             }));
-        let mut menu = div()
-            .id("host-filter-menu")
-            .occlude()
-            .w(px(240.))
-            .flex()
-            .flex_col()
-            .py(px(5.))
-            .bg(theme.surface_high)
-            .rounded(theme.radius())
-            .border(theme.border_width)
-            .border_color(if theme.popup_borders {
-                theme.border
-            } else {
-                theme.overlay(0.1)
-            })
-            .when(theme.popup_shadows, |d| d.shadow_lg())
-            .text_size(px(13.))
-            .text_color(theme.text)
-            .on_mouse_down_out(cx.listener(|ws, event: &gpui::MouseDownEvent, _, cx| {
-                // The button toggles the menu itself.
-                if ws
-                    .element_bounds("host-filter")
-                    .is_some_and(|button| button.contains(&event.position))
-                {
-                    return;
-                }
-                ws.host_filter_open = false;
-                cx.notify();
-            }))
+        let mut menu = self
+            .header_menu_surface(
+                "host-filter-menu",
+                "host-filter",
+                |ws| ws.host_filter_open = false,
+                theme,
+                cx,
+            )
             .child(all)
             .child(online)
             .child(
@@ -392,14 +451,7 @@ impl Workspace {
                     .child(checked),
             );
         }
-        deferred(
-            anchored()
-                .anchor(gpui::Anchor::TopRight)
-                .snap_to_window_with_margin(px(8.))
-                .child(div().pt(px(4.)).child(menu)),
-        )
-        .with_priority(2)
-        .into_any_element()
+        menu.into_any_element()
     }
 
     /// The buttons along the sidebar's foot, as Rex's: a new session and a new host. With a
@@ -578,7 +630,7 @@ fn filter_button(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
         .focus_visible(|d| d.border_color(theme.primary))
 }
 
-fn toggled(checked: bool) -> Toggled {
+pub(super) fn toggled(checked: bool) -> Toggled {
     if checked {
         Toggled::True
     } else {
@@ -586,7 +638,7 @@ fn toggled(checked: bool) -> Toggled {
     }
 }
 
-fn checkbox(checked: bool, theme: &Theme) -> Div {
+pub(super) fn checkbox(checked: bool, theme: &Theme) -> Div {
     div()
         .flex()
         .flex_none()
@@ -605,6 +657,11 @@ fn checkbox(checked: bool, theme: &Theme) -> Div {
 
 /// A row of a sidebar menu, spaced like the context menu's.
 fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    plain_menu_row(id, theme).hover(|d| d.bg(theme.overlay(0.08)))
+}
+
+/// A menu row that doesn't light up under the pointer, for its caller to say when.
+pub(super) fn plain_menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
     div()
         .id(id.into())
         .relative()
@@ -616,7 +673,6 @@ fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
         .h(px(28.))
         .rounded(theme.radius())
         .cursor_pointer()
-        .hover(|d| d.bg(theme.overlay(0.08)))
 }
 
 fn row_icon(name: &'static str, theme: &Theme) -> gpui::Svg {

@@ -118,7 +118,7 @@ impl Workspace {
     /// The arguments Restart Server runs `rex` with.
     pub fn restart_args(&self) -> Vec<String> {
         server_start_args(
-            &self.host().handle.endpoint.to_string(),
+            &self.session_host().handle.endpoint.to_string(),
             &self.settings.web_origins,
         )
     }

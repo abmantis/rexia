@@ -60,7 +60,7 @@ impl Workspace {
     }
 
     pub(super) fn forward_port(&mut self, input: &str, cx: &mut Context<Self>) {
-        self.forward_on_host(&self.host().config.id.clone(), input, cx);
+        self.forward_on_host(&self.focused_host().config.id.clone(), input, cx);
     }
 
     pub(super) fn forward_on_host(&mut self, host: &str, input: &str, cx: &mut Context<Self>) {

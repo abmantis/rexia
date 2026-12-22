@@ -51,7 +51,9 @@ uses an external Rex server and has been tested on API revisions 14 and 18.
 Rex for Mac lists 116 actions. Rexia implements 107 of them under the same names, so
 init.lua bindings, `rex do` and `client.perform` reach Rexia the same way. It also adds
 four of its own at the time: `client.sidebar.activity.toggle`, `.by_session` and
-`.by_priority`, and the legacy `client.tab.mute.toggle`.
+`.by_priority`, and the legacy `client.tab.mute.toggle`. Workspaces add
+`client.workspace.new`, `.switch`, `.add_pane` and `.delete`, `pane.add_to_workspace`,
+`pane.show_in_tab` and `client.sidebar.workspaces.toggle`.
 Preview.30's Enable Cursor Shaders and Change Cursor Shader aren't in the published action
 list yet, so Rexia names them `client.cursor_shader.toggle` and `client.cursor_shader.change`
 (with an optional `shader`, such as `{"shader": "blaze"}`).
@@ -94,7 +96,7 @@ still need an account-owned test. The automated checks use an isolated Rex serve
 
 | Mac section | Rexia |
 | --- | --- |
-| Notifications › Program Activity | Activity in tabs, activity dot position (on icon or right), idle processes, desktop notifications, launcher badge (Unity LauncherEntry), sounds with volume, and per-state tabs/notify/sound switches. Activity always lists each report separately. |
+| Notifications › Program Activity | Activity in tabs, activity dot position (on icon or right), desktop notifications, launcher badge (Unity LauncherEntry), sounds with volume, and per-state tabs/notify/sound switches. Activity always lists each report separately, and leaves out idle programs. |
 | Notifications › System Notifications | Terminal notifications (OSC 9 and 777). Tailscale sign-in, device approval and failures, each with its switch: a desktop notification when built-in Tailscale comes to need a sign-in (clicking opens the sign-in link) or an admin's approval, taken back once it moves on, and a critical one when it stops or reports a new error. |
 | Notifications › In-App Notifications | Notification position: click a spot in a picture of the window to float notices at the top or bottom, left, center or right. |
 | Interface › Panes, Active Pane, Splits & Focus | Pane style, pane headers (always; on hover, floating over the top of the pane on the floating sidebar's surface and blur while the pointer is within the Reveal distance of the pane's top or on the header, and staying while you type; or hidden until Reveal Pane Header, which floats the focused pane's the same way), active pane highlight with its color (accent, terminal text, or one of the 16 terminal colors), opacity and animation (fade in, move from the previous pane, or instant), fade inactive panes, fade panes for inactive windows, focus follows mouse. Autobalance splits (on by default): when a pane opens or closes in the tab on screen, its splits even out; a divider you drag or move with the keyboard keeps its place on screen until Balance Splits, and one dropped near the middle of its split snaps there. |
@@ -151,9 +153,22 @@ Working:
   Fonts and Powerline icons that intentionally overhang. ISO/JIS keys retain their physical identities.
   macOS-specific layout switching is not reproduced on Linux.
 
-- **Settings → Interface → Show Activity below Sessions** starts Activity halfway down
-  the sidebar, or below Sessions if that list extends farther. Both sections scroll
-  together. The Activity-only view is still available.
+- The menu beside the host filter lists the sidebar's views. Its checkboxes show or hide
+  each, and its rows drag to reorder as the sidebar's own do. The views scroll together, one
+  after another down a side and across the top or bottom. Activity right after Sessions
+  starts halfway down the sidebar, or below Sessions if that list extends farther.
+
+- **Workspaces** are Rexia's own. A workspace is a layout of terminals picked from any
+  host's tabs, kept in `state.toml` and unknown to the servers. The window treats the open
+  one as a host with a single session (`src/ui/workspace/workspaces.rs`): layout calls such
+  as `session.resize_pane` are answered in the client, and input, sizes and pane actions go
+  to each pane's own host and session. A terminal has one size on its server, so it takes the
+  workspace's while that's on screen and its tab's when you go back; other clients showing
+  it see that size, as they do when any client takes a pane over. A pane follows its tab
+  between sessions, waits in place while its host is away, and leaves once it closes. Where
+  a tab would get a new terminal, a workspace offers Add Pane. While one is open,
+  `client.perform` requests to a host wait until one of its sessions shows, as they do for
+  any host in the background.
 
 - Settings → Client & Hosts lets you choose, change, or clear a local image for each
   host. Icons appear next to host names in the Sessions sidebar. GIFs play only for

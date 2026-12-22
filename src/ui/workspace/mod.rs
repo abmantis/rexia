@@ -43,6 +43,7 @@ pub mod shortcuts_page;
 mod sidebar;
 mod sidebar_tree;
 mod sidebar_view;
+mod sidebar_views;
 pub mod sidebar_width;
 mod ssh;
 pub mod ssh_questions;
@@ -55,6 +56,7 @@ mod themes_page;
 pub mod updates;
 pub mod uploads;
 mod windows;
+mod workspaces;
 
 use super::{
     components::{SMALL_ICON_BUTTON_WIDTH, dot, small_icon_button},
@@ -76,7 +78,7 @@ use crate::{
     },
     settings::{
         FadeInactive, FontSmoothing, HighlightAnimation, HostConfig, PaneHeaders, PaneStyle,
-        Settings, SidebarEdge,
+        Settings, SidebarEdge, SidebarView,
     },
 };
 pub use actions::{Outcome, Target};
@@ -258,6 +260,7 @@ pub struct Workspace {
     reveal: reveal::Reveal,
     highlight: highlight::Track,
     swipe: gestures::SwipeTracker,
+    workspaces: workspaces::Workspaces,
     space_slide: Option<host_spaces::SpaceSlide>,
     spaces_scroll: gpui::ScrollHandle,
     /// Each tab's tiled panes as autobalance last saw them, and the dividers people placed.
@@ -316,6 +319,7 @@ pub struct Workspace {
     /// Sessions whose tabs this window asked for, by host and session ID.
     loaded_sessions: HashSet<(String, String)>,
     host_filter_open: bool,
+    views_menu_open: bool,
     /// The Settings choice whose menu is open, by its row's ID.
     settings_choice: Option<&'static str>,
     /// The Settings slider being dragged.
@@ -437,6 +441,7 @@ impl Workspace {
             tasks.push(task);
             Some(watcher)
         });
+        let workspaces = workspaces::Workspaces::new(&state, window, cx);
         let hosts: Vec<HostEntry> = settings
             .hosts
             .iter()
@@ -449,7 +454,7 @@ impl Workspace {
                     config.clone(),
                     &identity,
                     preferred,
-                    index == active,
+                    index == active && workspaces.open().is_none(),
                     &settings.shortcuts,
                     window,
                     cx,
@@ -543,6 +548,7 @@ impl Workspace {
             reveal: Default::default(),
             highlight: Default::default(),
             swipe: Default::default(),
+            workspaces,
             space_slide: None,
             spaces_scroll: Default::default(),
             tiled_seen: HashMap::new(),
@@ -583,6 +589,7 @@ impl Workspace {
             pending_tab: None,
             loaded_sessions: HashSet::new(),
             host_filter_open: false,
+            views_menu_open: false,
             settings_choice: None,
             slider_drag: None,
             host_drag: None,
@@ -702,7 +709,7 @@ impl Workspace {
                 .unwrap_or_else(|| self.home());
             self.hosts[self.active]
                 .handle
-                .send(HostCommand::Visible(true));
+                .send(HostCommand::Visible(!self.workspace_open()));
         }
     }
 
@@ -731,7 +738,13 @@ impl Workspace {
         self.hosts.iter().map(|h| h.config.label.clone()).collect()
     }
 
+    /// The host on screen: the active one, or the client's own while a workspace shows.
     pub fn host(&self) -> &HostEntry {
+        self.workspaces.host().unwrap_or(self.session_host())
+    }
+
+    /// The active host, whose sessions are on screen or were before a workspace.
+    pub(super) fn session_host(&self) -> &HostEntry {
         &self.hosts[self.active]
     }
 
@@ -768,6 +781,8 @@ impl Workspace {
         self.load_expanded_sessions();
         self.process_activity(window);
         self.check_tailscale();
+        self.compose_workspaces();
+        self.refresh_add_pane(cx);
         self.autobalance();
         let model = self.model();
         if self.restore_previous_session_after_last_tab(&model, window, cx) {
@@ -777,15 +792,12 @@ impl Workspace {
             self.loaded_sessions
                 .insert((self.host().config.id.clone(), id.clone()));
         }
-        if let Some(message) = model.notices.last().cloned() {
-            self.notice = Some(message);
-            self.host()
-                .handle
-                .model
-                .lock()
-                .expect("host model")
-                .notices
-                .clear();
+        for host in self.hosts_on_screen() {
+            let mut model = self.hosts[host].handle.model.lock().expect("host model");
+            if let Some(message) = model.notices.last().cloned() {
+                self.notice = Some(message);
+                model.notices.clear();
+            }
         }
         // Onboarding walkthroughs are drawn by rexia, not streamed as terminals.
         let session_id = model.selected.clone().unwrap_or_default();
@@ -804,7 +816,14 @@ impl Workspace {
                         }
                         !walkthrough
                     })
-                    .map(|p| (session_id.clone(), p.block_id))
+                    .filter_map(|p| {
+                        if !self.workspace_open() {
+                            return Some((session_id.clone(), p.block_id));
+                        }
+                        // A host that's away has nothing to stream yet.
+                        let streaming = model.panes.contains_key(&p.block_id);
+                        streaming.then(|| (self.pane_home(&p.block_id).1, p.block_id))
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -873,11 +892,13 @@ impl Workspace {
                 }
             }
             if !self.panes.contains_key(&block) {
-                let host = self.hosts[self.active].handle.clone();
+                let host = self.hosts[self.pane_home(&block).0].handle.clone();
+                let in_workspace = self.workspace_open();
                 let font = self.font.clone();
                 let key = block.clone();
                 let pane = cx.new(|cx| {
                     let mut pane = TerminalPane::new(host, session, block, font, cx);
+                    pane.in_workspace = in_workspace;
                     pane.copy_on_select = copy_on_select;
                     pane.padding = padding;
                     pane.force_cursor = force_cursor;
@@ -894,6 +915,7 @@ impl Workspace {
                 });
                 let block = key.clone();
                 cx.subscribe(&pane, move |ws, _, event: &PaneEvent, cx| match event {
+                    PaneEvent::Focused => ws.focus_workspace_pane(&block),
                     PaneEvent::OpenLink(link) => ws.open_link(link.clone(), cx),
                     PaneEvent::OpenPath(path) => ws.show_quick_target(
                         crate::quick_look::Target::Path(path.clone()),
@@ -948,6 +970,7 @@ impl Workspace {
             self.hover_asked = None;
         }
         if let Some(id) = model.selected.clone()
+            && !self.workspace_open()
             && self.state.last_session.as_ref() != Some(&id)
         {
             self.state.last_session = Some(id);
@@ -1017,7 +1040,11 @@ impl Workspace {
 
     /// Show another host's sessions; only the shown host streams terminals.
     pub fn switch_host(&mut self, host: usize, cx: &mut Context<Self>) {
-        if host == self.active || host >= self.hosts.len() {
+        if host >= self.hosts.len() {
+            return;
+        }
+        self.leave_workspace(cx);
+        if host == self.active {
             return;
         }
         self.hosts[self.active]
@@ -1055,6 +1082,11 @@ impl Workspace {
         let Some(session) = self.session_id() else {
             return;
         };
+        if self.workspace_open() {
+            // It has no tabs; a new pane is as close.
+            self.call("session.new_window", json!({"session_id": session}));
+            return;
+        }
         self.new_tab_in(self.active, session, cx);
     }
 
@@ -1460,6 +1492,9 @@ impl Workspace {
                 .into_any_element();
             return (empty, false);
         };
+        if self.workspace_open() && window.layers.is_empty() {
+            return (self.render_empty_workspace(tracker, theme, cx), false);
+        }
         let session = model.selected.clone().unwrap_or_default();
         let gap = self.pane_gap();
         // Fading needs something to stand out against.
@@ -1570,7 +1605,7 @@ impl Workspace {
                 .block(&pane.block_id)
                 .is_some_and(onboarding::is_onboarding);
             let terminal = self.panes.get(&pane.block_id).cloned();
-            if terminal.is_none() && !walkthrough {
+            if terminal.is_none() && !walkthrough && !self.workspace_open() {
                 continue;
             }
             let rect = pane.rect;
@@ -1694,6 +1729,9 @@ impl Workspace {
                             // Not cached: its row bands are. A cached view that redraws
                             // repaints everything inside it, cached views included.
                             Some(terminal) => terminal.clone().into_any_element(),
+                            None if self.workspace_open() => {
+                                self.render_waiting_pane(&pane.block_id, theme)
+                            }
                             None => self.render_onboarding(&session, &pane.block_id, theme, cx),
                         }),
                 )
@@ -1970,7 +2008,7 @@ impl Workspace {
     ) -> AnyElement {
         let motion = self.status_motion(cx);
         let label = titles::pane_title(block, state);
-        let status = self.mark_for(self.active, block_id, state);
+        let status = self.mark_for(self.pane_home(block_id).0, block_id, state);
         let docked = spots.is_none();
         // A docked header continues the terminal under it: the program's color where that
         // fills the padding, or the terminal's own background.
@@ -2108,6 +2146,7 @@ impl Workspace {
                     .whitespace_nowrap()
                     .child(label),
             )
+            .children(self.pane_host_label(block_id, theme))
             .children(status.map(|(state, badge)| activity_mark(state, badge, &motion, theme)));
 
         let press: PressListener = if let Some(layer) = floating {
@@ -2199,7 +2238,10 @@ impl Workspace {
                 theme,
                 cx.listener(move |ws, _, _, cx| ws.split(Some(split_id.clone()), true, true, cx)),
             )
-            .tooltip(self.tip("pane.split.right", None)),
+            .tooltip(self.tip(
+                "pane.split.right",
+                self.workspace_open().then_some("Add Pane Right"),
+            )),
             small_icon_button(
                 SharedString::from(format!("zoom-{block_id}")),
                 if zoomed {
@@ -2243,7 +2285,10 @@ impl Workspace {
                     ws.request_close(close_guard::CloseTarget::Pane(close_id.clone()), cx)
                 }),
             )
-            .tooltip(self.tip("pane.close", None)),
+            .tooltip(self.tip(
+                "pane.close",
+                self.workspace_open().then_some("Remove from Workspace"),
+            )),
         ]);
         let buttons = buttons
             .into_iter()
@@ -2830,8 +2875,8 @@ impl Render for Workspace {
         let docked_drawn = docked_shown || slide.is_some_and(|(showing, _)| !showing);
         let floating_drawn = floats && (self.reveal.sidebar || self.sidebar_sliding_out());
         let sidebar_drawn = docked_drawn || floating_drawn;
-        let activity_only = self.settings.interface.activity_view;
-        let sidebar_target = (sidebar_drawn && !activity_only)
+        let sessions_shown = self.settings.interface.view_shown(SidebarView::Sessions);
+        let sidebar_target = (sidebar_drawn && sessions_shown)
             .then(|| {
                 model
                     .selected

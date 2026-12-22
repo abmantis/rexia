@@ -1,6 +1,6 @@
-//! The sidebar's contents, the same along any edge: the hosts with their sessions and each
-//! expanded session's tabs, or the filter's matches, or Activity, with the filter and host
-//! menu before them and New Session and Add Host after. Down a side they're a column under
+//! The sidebar's contents, the same along any edge: its views, such as the hosts with their
+//! sessions and each expanded session's tabs, with the filter and menus before them and New
+//! Session and Add Host after. Down a side they're a column under
 //! the filter; along the top or bottom they run across one row that scrolls sideways.
 use super::{
     SIDEBAR_HOVER, SIDEBAR_SELECTED, Workspace, activity_mark, close_guard, disclosure_color,
@@ -31,16 +31,9 @@ impl Workspace {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let interface = &self.settings.interface;
-        let filtering = interface.sidebar_filter && !self.filter.query.trim().is_empty();
+        let views = self.render_sidebar_views(model, window, theme, cx);
         if self.sidebar_horizontal() {
-            let body = if interface.activity_view {
-                self.render_sidebar_activity(false, theme, cx)
-            } else if filtering {
-                self.render_filter_results(theme, cx)
-            } else {
-                self.slide_space(self.sidebar_tree(model, window, theme, cx), cx)
-            };
+            let filter = self.settings.interface.sidebar_filter;
             return div()
                 .flex()
                 .items_center()
@@ -50,50 +43,36 @@ impl Workspace {
                 .child(
                     div()
                         .flex_none()
-                        .when(interface.sidebar_filter, |d| d.w(px(220.)))
-                        .child(self.render_sessions_header(theme, cx)),
+                        .when(filter, |d| d.w(px(248.)))
+                        .child(self.render_sessions_header(window, theme, cx)),
                 )
-                .child(self.sidebar_scroll("sidebar-sessions", div().child(body), theme, cx))
+                .child(self.sidebar_scroll(
+                    "sidebar-sessions",
+                    div().child(sidebar_list(true, 12.).children(views)),
+                    theme,
+                    cx,
+                ))
                 .child(self.render_sidebar_footer(theme, cx))
                 .into_any_element();
         }
-        let list = if interface.activity_view {
-            self.render_sidebar_activity(false, theme, cx)
-        } else {
-            let combined = interface.activity_below_sessions;
-            let sessions = div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .gap(px(6.))
-                .when(combined, |d| d.min_h(relative(0.5)).pb(px(14.)))
-                .child(self.render_sessions_header(theme, cx))
-                .map(|d| {
-                    if filtering {
-                        d.child(self.render_filter_results(theme, cx))
-                    } else {
-                        d.child(self.slide_space(self.sidebar_tree(model, window, theme, cx), cx))
-                    }
-                });
-            let content = div().child(sessions).when(combined, |d| {
-                d.child(self.track_bounds("sessions-sidebar".into(), cx))
-                    .child(self.render_sidebar_activity(true, theme, cx))
-            });
-            self.sidebar_scroll("sidebar-sessions", content, theme, cx)
-        };
+        let content = div()
+            .gap(px(6.))
+            .child(self.track_bounds("sidebar-list".into(), cx))
+            .child(self.render_sessions_header(window, theme, cx))
+            .children(views);
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(list)
+            .child(self.sidebar_scroll("sidebar-sessions", content, theme, cx))
             .child(self.render_sidebar_footer(theme, cx))
             .into_any_element()
     }
 
     /// The hosts with their sessions, and each expanded session's tabs: down the sidebar,
     /// or across it along the top or bottom. With a space for each host, the active one alone.
-    fn sidebar_tree(
+    pub(super) fn sidebar_tree(
         &self,
         visible: &HostModel,
         window: &Window,
@@ -116,7 +95,8 @@ impl Workspace {
             }
             let host_id = &host.config.id;
             let snapshot;
-            let model = if index == self.active {
+            let active_host = index == self.active && !self.workspace_open();
+            let model = if active_host {
                 visible
             } else {
                 snapshot = host.handle.snapshot();
@@ -127,7 +107,6 @@ impl Workspace {
             }
             any_host = true;
             let collapsed = !spaces && self.state.sidebar.collapsed_hosts.contains(host_id);
-            let active_host = index == self.active;
             let host_surface = theme.sidebar;
             let status = match &model.connection {
                 crate::rex::host::Connection::Connected => None,
@@ -172,13 +151,16 @@ impl Workspace {
                                 } else {
                                     theme.text
                                 })
-                                .child(self.host_icon(host_id, active_host).unwrap_or_else(|| {
-                                    icon("device-desktop")
-                                        .flex_none()
-                                        .size(px(16.))
-                                        .text_color(theme.text_muted)
-                                        .into_any_element()
-                                }))
+                                .child(
+                                    self.host_icon(host_id, index == self.active)
+                                        .unwrap_or_else(|| {
+                                            icon("device-desktop")
+                                                .flex_none()
+                                                .size(px(16.))
+                                                .text_color(theme.text_muted)
+                                                .into_any_element()
+                                        }),
+                                )
                                 .child(
                                     div()
                                         .min_w_0()
@@ -706,9 +688,7 @@ impl Workspace {
                         d.on_mouse_down(MouseButton::Right, {
                             let id = window_id.clone();
                             cx.listener(move |ws, event: &gpui::MouseDownEvent, _, cx| {
-                                if index != ws.active {
-                                    ws.switch_host(index, cx);
-                                }
+                                ws.switch_host(index, cx);
                                 ws.open_tab_menu(id.clone(), event.position, cx);
                                 cx.stop_propagation();
                             })

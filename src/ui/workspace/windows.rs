@@ -59,14 +59,15 @@ impl Workspace {
     /// State for another window: showing `session` on this window's host.
     fn state_for_window(&self, session: Option<String>) -> State {
         let mut state = self.state.clone();
-        state.last_host = Some(self.host().config.id.clone());
+        state.last_host = Some(self.session_host().config.id.clone());
         state.last_session = session;
+        state.last_workspace = None;
         state
     }
 
     /// `client.window.new`: another window, with a new session on this window's host.
     pub fn open_new_window(&mut self, cx: &mut Context<Self>) {
-        let previous = self.session_id();
+        let previous = self.session_host().handle.snapshot().selected;
         let settings = self.settings.clone();
         let state = self.state_for_window(previous.clone());
         let path = self.settings_path.clone();
@@ -109,6 +110,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.workspace_open() {
+            return false;
+        }
         let Some((created, previous)) = self.new_window_session.as_ref() else {
             return false;
         };
@@ -238,9 +242,11 @@ impl Workspace {
         self.state = State {
             last_host: self.state.last_host.take(),
             last_session: self.state.last_session.take(),
+            last_workspace: self.state.last_workspace.take(),
             ..other.clone()
         };
         self.order_hosts();
+        self.compose_workspaces();
         cx.notify();
     }
 

@@ -15,7 +15,7 @@ use std::time::Duration;
 impl Workspace {
     /// `client.server.restart`: ask before restarting this computer's server.
     pub fn ask_restart_server(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        if !self.host().handle.endpoint.is_local() {
+        if !self.session_host().handle.endpoint.is_local() {
             return Err("Only this computer's Rex server can be restarted from here".into());
         }
         self.open_confirm(
@@ -31,13 +31,13 @@ impl Workspace {
     /// Stop the server, wait for it to let go of its socket, then start it again with
     /// `rex server start` (`$REXIA_REX` names another rex). rexia reconnects by itself.
     pub(super) fn restart_server(&mut self, cx: &mut Context<Self>) {
-        let endpoint = self.host().handle.endpoint.clone();
-        self.host().handle.call("server.stop", json!({}));
+        let endpoint = self.session_host().handle.endpoint.clone();
+        self.session_host().handle.call("server.stop", json!({}));
         let rex = crate::rex::install::program();
         let args = self.restart_args();
-        let host = self.host().config.id.clone();
+        let host = self.session_host().config.id.clone();
         let origins = self.settings.web_origins.clone();
-        let before = self.model().server["instance_id"]
+        let before = self.session_host().handle.snapshot().server["instance_id"]
             .as_str()
             .map(str::to_owned);
         cx.spawn(async move |this, cx| {

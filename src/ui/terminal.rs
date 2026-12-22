@@ -45,6 +45,8 @@ pub fn openable(link: &str) -> bool {
 /// What a pane asks of the workspace around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneEvent {
+    /// A press took focus, in a workspace.
+    Focused,
     /// A program's link was ctrl+clicked.
     OpenLink(String),
     OpenPath(String),
@@ -481,6 +483,9 @@ pub struct TerminalPane {
     host: HostHandle,
     pub session_id: String,
     pub block_id: String,
+    /// The pane is in a workspace, so focusing it isn't its tab's business: a press says so
+    /// with [`PaneEvent::Focused`] instead of telling the server.
+    pub in_workspace: bool,
     focus: FocusHandle,
     font: TerminalFont,
     pub padding: Point<Pixels>,
@@ -590,6 +595,7 @@ impl TerminalPane {
             host,
             session_id,
             block_id,
+            in_workspace: false,
             focus: cx.focus_handle(),
             font,
             padding: point(px(8.), px(6.)),
@@ -1426,14 +1432,23 @@ impl TerminalPane {
         let focus_only = !self.has_focus(window) || event.first_mouse;
         self.momentum.stop();
         self.focus(window, cx);
-        self.host.call(
-            "session.focus_block",
-            json!({"session_id": self.session_id, "block_id": self.block_id}),
-        );
+        if self.in_workspace {
+            cx.emit(PaneEvent::Focused);
+        } else {
+            self.host.call(
+                "session.focus_block",
+                json!({"session_id": self.session_id, "block_id": self.block_id}),
+            );
+        }
         let at = self.cell_at(event.position);
         self.pointer = Some(at);
         if focus_only {
-            cx.stop_propagation();
+            // The program doesn't hear this press, but Ctrl held still picks the pane up.
+            let m = &event.modifiers;
+            let picks_up = m.control && !m.shift && !m.alt && !m.platform;
+            if !(event.button == MouseButton::Left && picks_up) {
+                cx.stop_propagation();
+            }
             cx.notify();
             return;
         }

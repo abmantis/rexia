@@ -237,7 +237,10 @@ impl Workspace {
         let Ok(status) = &report.status else {
             return found;
         };
-        let applied = self.state.applied_origins.get(&self.host().config.id);
+        let applied = self
+            .state
+            .applied_origins
+            .get(&self.session_host().config.id);
         if report.local
             && let Some(pending) = origins_pending(
                 &self.settings.web_origins,
@@ -247,7 +250,7 @@ impl Workspace {
         {
             found.push(pending);
         }
-        if let Some(keymap) = &self.model().keymap
+        if let Some(keymap) = &self.session_host().handle.snapshot().keymap
             && !keymap_current(keymap, status)
         {
             found.push(Finding::StaleKeymap);
@@ -261,7 +264,7 @@ impl Workspace {
         let Some(instance) = status["instance_id"].as_str().map(str::to_owned) else {
             return;
         };
-        let host = self.host().config.id.clone();
+        let host = self.session_host().config.id.clone();
         let Some(applied) = self.state.applied_origins.get(&host) else {
             return;
         };
@@ -279,7 +282,7 @@ impl Workspace {
 
     /// Ask the server for the key bindings again.
     pub fn reload_keymap(&mut self, cx: &mut Context<Self>) {
-        self.host()
+        self.session_host()
             .handle
             .send(crate::rex::host::HostCommand::Keymap(
                 crate::ui::actions::keymap_request(&self.settings.shortcuts),
@@ -290,7 +293,7 @@ impl Workspace {
     /// Ask the server about itself again, for the Server section.
     pub fn refresh_server_report(&mut self, cx: &mut Context<Self>) {
         let host = self.active;
-        let handle = self.host().handle.clone();
+        let handle = self.session_host().handle.clone();
         let local = handle.endpoint.is_local();
         let tailscale_revision = handle.snapshot().tailscale_revision;
         self.server_report = ServerReportState::Loading;

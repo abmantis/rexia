@@ -10,17 +10,39 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Choose whether activity dots appear on the tab icon or to the right of the title in Settings › Notifications.
+
+## [0.12.0] - 2026-12-22
+
+### Added
+
 - The panes' colors split apart under a hover sidebar's or tab strip's glow, as through a
   lens. Settings › Interface › Sidebar › Chromatic aberration under the glow turns it off.
 - Give each host its own space: the sidebar shows one host at a time, along any edge. Switch
   with the host icons at its end, between New Session and Add Host, each marked with its
-  programs' most urgent status, or swipe sideways on the sidebar. Turn it on in Settings › Interface › Sidebar › Separate
-  hosts into spaces.
+  programs' most urgent status, or swipe sideways on the sidebar. Turn it on in Settings ›
+  Interface › Sidebar › Separate hosts into spaces.
+- Workspaces: put panes from any host's tabs side by side in one view. Each pane is live and
+  resized to fit there, and the tabs it comes from keep their layout, focus and zoom. Make
+  one with the plus in the sidebar's new Workspaces view, then add panes from the list, by
+  dragging a tab in, or with Add to Workspace in a pane's or tab's menu. Split, move, float,
+  zoom and resize panes as in a tab; closing one only takes it out of the workspace.
+  Workspaces are kept on this computer.
+- Choose the sidebar's views, and their order, from a menu beside the host filter:
+  Workspaces, Sessions and Activity, each shown or hidden, and dragged to its place. A view
+  shown alone goes without its title. It replaces the two Activity settings, whose choices
+  carry over.
 
 ### Changed
 
 - A working program's tab shows a turning donut on its icon, where the other status marks
   are, instead of dots after its title.
+- Activity leaves out idle programs. The setting that included them is gone.
+
+### Fixed
+
+- Ctrl-dragging a pane that isn't focused picks it up on the first press.
+- An SSH host whose rex closes without answering always says what to check, rather than
+  sometimes only that a pipe broke.
 
 ## [0.11.0] - 2026-12-22
 
@@ -369,7 +391,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Packages for Debian, Ubuntu, Fedora, openSUSE and Arch Linux, and an AppImage,
   for x86_64 and aarch64, installed with `curl -fsSL https://rexia.app/install.sh | sh`.
 
-[unreleased]: https://github.com/hackrdotsh/rexia/compare/v0.11.0...HEAD
+[unreleased]: https://github.com/hackrdotsh/rexia/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/hackrdotsh/rexia/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/hackrdotsh/rexia/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/hackrdotsh/rexia/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/hackrdotsh/rexia/compare/v0.8.0...v0.9.0

@@ -156,10 +156,11 @@ fn pastes_ask_when_unsafe_and_files_paste_as_paths() {
         position: at,
     }));
     let typed = format!("{} {quoted}", other.display());
+    // A line can wrap at one of the spaces, which its text then leaves out.
+    let packed = |text: &str| text.split_whitespace().collect::<String>();
     h.wait("the dropped paths", |m| {
-        focused_text(m)
-            .replace('\n', "")
-            .contains(&typed)
+        packed(&focused_text(m))
+            .contains(&packed(&typed))
             .then_some(())
     });
     println!("dropped files typed: {typed}");

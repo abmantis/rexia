@@ -75,15 +75,12 @@ impl Workspace {
         files: Vec<Source>,
         cx: &mut Context<Self>,
     ) {
-        let session = self.model().selected.clone().unwrap_or_default();
-        let host = self.host().handle.clone();
+        let (home, session) = self.pane_home(&block);
+        let home = &self.hosts[home];
+        let host = home.handle.clone();
         let label = match files.as_slice() {
-            [one] => format!("Uploading {} to {}", one.name(), self.host().config.label),
-            many => format!(
-                "Uploading {} files to {}",
-                many.len(),
-                self.host().config.label
-            ),
+            [one] => format!("Uploading {} to {}", one.name(), home.config.label),
+            many => format!("Uploading {} files to {}", many.len(), home.config.label),
         };
         let progress = Arc::new(Progress::default());
         self.next_upload += 1;
@@ -177,7 +174,7 @@ impl Workspace {
         paths: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let host = &self.host().config.label;
+        let host = &self.hosts[self.pane_home(&block).0].config.label;
         let title = match paths.as_slice() {
             [one] => format!("Upload {} to {host}?", Source::Path(one.clone()).name()),
             many => format!("Upload {} files to {host}?", many.len()),

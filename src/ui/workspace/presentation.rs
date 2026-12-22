@@ -97,19 +97,21 @@ impl Workspace {
         {
             return;
         }
-        let ready = tab.panes().into_iter().all(|pane| {
-            if !tab
-                .block(&pane.block_id)
-                .is_some_and(|block| block.creator_name == TERMINAL_CREATOR)
-            {
-                return true;
-            }
-            self.panes.contains_key(&pane.block_id)
-                && model
-                    .panes
-                    .get(&pane.block_id)
-                    .is_some_and(|handle| handle.snapshot().frame.is_some())
-        });
+        // A workspace shows its panes as they come: one host may be away.
+        let ready = self.workspace_open()
+            || tab.panes().into_iter().all(|pane| {
+                if !tab
+                    .block(&pane.block_id)
+                    .is_some_and(|block| block.creator_name == TERMINAL_CREATOR)
+                {
+                    return true;
+                }
+                self.panes.contains_key(&pane.block_id)
+                    && model
+                        .panes
+                        .get(&pane.block_id)
+                        .is_some_and(|handle| handle.snapshot().frame.is_some())
+            });
         if ready {
             self.presented_tab = Some(target);
             self.pending_tab = None;

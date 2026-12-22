@@ -1677,24 +1677,6 @@ impl Workspace {
                 theme,
                 cx,
             ),
-                    self.toggle_row(
-                "activity-view",
-                "Show activity in the sidebar",
-                "List programs that report status instead of sessions.",
-                |s| s.interface.activity_view,
-                |s, v| s.interface.activity_view = v,
-                theme,
-                cx,
-            ),
-                    self.toggle_row(
-                "activity-below-sessions",
-                "Show Activity below Sessions",
-                "Applies in the Sessions view, down a side.",
-                |s| s.interface.activity_below_sessions,
-                |s, v| s.interface.activity_below_sessions = v,
-                theme,
-                cx,
-            ),
                     ]);
                     rows
                 },
@@ -2508,15 +2490,6 @@ impl Workspace {
                 cx,
             ),
             self.toggle_row(
-                "include-idle",
-                "Include idle processes in activity",
-                "",
-                |s| s.notifications.include_idle,
-                |s, v| s.notifications.include_idle = v,
-                theme,
-                cx,
-            ),
-            self.toggle_row(
                 "badge",
                 "Badge launcher icon",
                 "In docks that support it.",
@@ -2971,7 +2944,7 @@ impl Workspace {
                     ws.show_settings_section(section, window, cx)
                 }))
         };
-        let server_state = match &self.host().handle.snapshot().connection {
+        let server_state = match &self.session_host().handle.snapshot().connection {
             crate::rex::host::Connection::Connected => "Running",
             crate::rex::host::Connection::Connecting => "Connecting…",
             crate::rex::host::Connection::Disconnected(_) => "Not running",

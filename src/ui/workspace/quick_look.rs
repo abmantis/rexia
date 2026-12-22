@@ -80,13 +80,13 @@ impl Workspace {
         let Target::Path(path) = target else {
             unreachable!()
         };
-        let host = self.host().handle.clone();
+        let (home, session) = self.pane_home(block);
+        let host = self.hosts[home].handle.clone();
         let host_index = self.active;
-        let session = self.model().selected.unwrap_or_default();
-        let origin_session = session.clone();
+        let origin_session = self.model().selected.unwrap_or_default();
         let block = block.to_owned();
         let directory = self.download_directory.clone();
-        let label = self.host().config.label.clone();
+        let label = self.hosts[home].config.label.clone();
         let remote = !host.endpoint.is_local();
         let source = label.clone();
         let bus = self.preview_bus.clone();
@@ -219,8 +219,8 @@ impl Workspace {
             quick_look::visible_links(&frame)
         };
         let host_index = self.active;
-        let host = self.host().handle.clone();
-        let session = self.model().selected.unwrap_or_default();
+        let (home, session) = self.pane_home(&block);
+        let host = self.hosts[home].handle.clone();
         self.cancel_preview_work();
         let generation = self.preview_generation;
         cx.spawn(async move |this, cx| {

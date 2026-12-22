@@ -21,7 +21,6 @@ pub fn group(path: &str) -> &'static str {
         if field.starts_with("highlight") || field.starts_with("fade") {
             "active-pane"
         } else if field.starts_with("sidebar")
-            || field.starts_with("activity_")
             || field.starts_with("tab_icon")
             || matches!(
                 field,
@@ -70,10 +69,7 @@ pub fn group(path: &str) -> &'static str {
         }
     } else if path.starts_with("notifications.") {
         if path.matches('.').count() > 1
-            || matches!(
-                field,
-                "activity_in_tabs" | "activity_dot_position" | "include_idle"
-            )
+            || matches!(field, "activity_in_tabs" | "activity_dot_position")
         {
             "program-activity"
         } else if field == "notice_position" {
@@ -194,16 +190,6 @@ const NAMES: &[(&str, &str, &str)] = &[
         "interface.cycle_all_hosts",
         "cycle-all-hosts",
         "Cycle sessions on all hosts",
-    ),
-    (
-        "interface.activity_view",
-        "activity-view",
-        "Show activity in the sidebar",
-    ),
-    (
-        "interface.activity_below_sessions",
-        "activity-below-sessions",
-        "Show Activity below Sessions",
     ),
     ("interface.pane_style", "pane-style", "Pane style"),
     (
@@ -385,11 +371,6 @@ const NAMES: &[(&str, &str, &str)] = &[
         "notifications.activity_dot_position",
         "activity-dot-position",
         "Activity dot position",
-    ),
-    (
-        "notifications.include_idle",
-        "include-idle",
-        "Include idle processes in activity",
     ),
     (
         "notifications.system_notifications",

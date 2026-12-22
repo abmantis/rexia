@@ -104,6 +104,35 @@ pub enum SidebarBehavior {
     Hidden,
 }
 
+/// One of the lists the sidebar can hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarView {
+    /// Layouts of panes from any host.
+    Workspaces,
+    /// Each host's sessions and their tabs.
+    Sessions,
+    /// Programs that report a status.
+    Activity,
+}
+
+impl SidebarView {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Workspaces => "Workspaces",
+            Self::Sessions => "Sessions",
+            Self::Activity => "Activity",
+        }
+    }
+}
+
+/// A view's place in the sidebar, kept while it's hidden.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarViewEntry {
+    pub view: SidebarView,
+    pub shown: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaneStyle {
@@ -559,10 +588,14 @@ pub struct InterfaceSettings {
     /// Next Session and Previous Session go through every host's sessions, not only the
     /// active host's.
     pub cycle_all_hosts: bool,
-    /// Show the activity filter in the sidebar instead of sessions.
-    pub activity_view: bool,
-    /// Include Activity under the Sessions list.
-    pub activity_below_sessions: bool,
+    /// The sidebar's views in order; read them with [`Self::sidebar_views`].
+    pub sidebar_views: Vec<SidebarViewEntry>,
+    /// From before the views had an order: Activity instead of sessions, and below them.
+    /// Only read, by [`Self::adopt_older_views`].
+    #[serde(rename = "activity_view", skip_serializing)]
+    pub older_activity_view: bool,
+    #[serde(rename = "activity_below_sessions", skip_serializing)]
+    pub older_activity_below: bool,
 }
 
 impl Default for InterfaceSettings {
@@ -608,13 +641,80 @@ impl Default for InterfaceSettings {
             focus_follows_mouse: false,
             autobalance_splits: true,
             cycle_all_hosts: false,
-            activity_view: false,
-            activity_below_sessions: false,
+            sidebar_views: DEFAULT_VIEWS.to_vec(),
+            older_activity_view: false,
+            older_activity_below: false,
         }
     }
 }
 
+const DEFAULT_VIEWS: [SidebarViewEntry; 3] = [
+    SidebarViewEntry {
+        view: SidebarView::Workspaces,
+        shown: true,
+    },
+    SidebarViewEntry {
+        view: SidebarView::Sessions,
+        shown: true,
+    },
+    SidebarViewEntry {
+        view: SidebarView::Activity,
+        shown: false,
+    },
+];
+
 impl InterfaceSettings {
+    /// Every sidebar view once, in order. One the settings file doesn't name comes last, as
+    /// it is by default.
+    pub fn sidebar_views(&self) -> Vec<SidebarViewEntry> {
+        let mut views: Vec<SidebarViewEntry> = Vec::new();
+        for entry in self.sidebar_views.iter().chain(&DEFAULT_VIEWS) {
+            if !views.iter().any(|known| known.view == entry.view) {
+                views.push(*entry);
+            }
+        }
+        views
+    }
+
+    pub fn view_shown(&self, view: SidebarView) -> bool {
+        self.sidebar_views()
+            .iter()
+            .any(|entry| entry.view == view && entry.shown)
+    }
+
+    pub fn show_view(&mut self, view: SidebarView, shown: bool) {
+        self.sidebar_views = self.sidebar_views();
+        for entry in &mut self.sidebar_views {
+            if entry.view == view {
+                entry.shown = shown;
+            }
+        }
+    }
+
+    /// Move `view` just before the view titled `before`, hidden ones included, or last.
+    pub fn move_view_before(&mut self, view: SidebarView, before: Option<&str>) {
+        let mut views = self.sidebar_views();
+        if let Some(from) = views.iter().position(|entry| entry.view == view) {
+            let entry = views.remove(from);
+            let to = views
+                .iter()
+                .position(|entry| Some(entry.view.title()) == before);
+            views.insert(to.unwrap_or(views.len()), entry);
+        }
+        self.sidebar_views = views;
+    }
+
+    /// Carry over how older settings showed Activity.
+    fn adopt_older_views(&mut self) {
+        if std::mem::take(&mut self.older_activity_view) {
+            self.show_view(SidebarView::Sessions, false);
+            self.show_view(SidebarView::Activity, true);
+        }
+        if std::mem::take(&mut self.older_activity_below) {
+            self.show_view(SidebarView::Activity, true);
+        }
+    }
+
     pub fn pane_opacity(&self, selected: bool, window_active: bool) -> f32 {
         let value = if selected && window_active {
             self.active_pane_opacity
@@ -769,8 +869,6 @@ pub struct NotificationSettings {
     /// Show program status marks on tabs.
     pub activity_in_tabs: bool,
     pub activity_dot_position: ActivityDotPosition,
-    /// Keep tabs whose programs report idle in the activity list.
-    pub include_idle: bool,
     /// Desktop notifications for program status while the pane isn't in view.
     pub system_notifications: bool,
     /// The count of unseen attention on rexia's launcher icon.
@@ -797,7 +895,6 @@ impl Default for NotificationSettings {
         Self {
             activity_in_tabs: true,
             activity_dot_position: ActivityDotPosition::default(),
-            include_idle: false,
             system_notifications: true,
             badge: true,
             sounds: false,
@@ -829,7 +926,7 @@ impl NotificationSettings {
             ProgramState::Error => self.error,
             ProgramState::Done => self.done,
             ProgramState::Idle => StateActivity {
-                tabs: self.include_idle,
+                tabs: false,
                 notify: false,
                 sound: false,
             },
@@ -898,6 +995,10 @@ pub struct State {
     /// The newest update the user dismissed; rexia doesn't offer it again, only a newer one.
     pub dismissed_update: Option<String>,
     pub sidebar: SidebarSettings,
+    /// Layouts of panes from any host, in the order the sidebar lists them.
+    pub workspaces: Vec<crate::panes::Workspace>,
+    /// The workspace on screen last, restored at launch; none when a session was.
+    pub last_workspace: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1008,6 +1109,7 @@ impl Settings {
         if settings.hosts.is_empty() {
             settings.hosts.push(HostConfig::local());
         }
+        settings.interface.adopt_older_views();
         Ok(settings)
     }
 
@@ -1169,12 +1271,59 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_views_keep_their_order_and_carry_over() {
+        let shown = |interface: &InterfaceSettings| -> Vec<SidebarView> {
+            let views = interface.sidebar_views().into_iter();
+            views.filter(|e| e.shown).map(|e| e.view).collect()
+        };
+        let mut interface = InterfaceSettings::default();
+        interface.show_view(SidebarView::Workspaces, false);
+        assert_eq!(shown(&interface), [SidebarView::Sessions]);
+        interface.show_view(SidebarView::Activity, true);
+        interface.move_view_before(SidebarView::Activity, Some("Workspaces"));
+        assert_eq!(
+            shown(&interface),
+            [SidebarView::Activity, SidebarView::Sessions]
+        );
+        // A hidden view keeps its place, and one the file leaves out comes back.
+        interface.show_view(SidebarView::Activity, false);
+        interface.show_view(SidebarView::Activity, true);
+        assert_eq!(shown(&interface)[0], SidebarView::Activity);
+        interface.sidebar_views.clear();
+        let defaults = [SidebarView::Workspaces, SidebarView::Sessions];
+        assert_eq!(shown(&interface), defaults);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        for (older, expected) in [
+            (
+                "activity_view = true",
+                vec![SidebarView::Workspaces, SidebarView::Activity],
+            ),
+            (
+                "activity_below_sessions = true",
+                vec![
+                    SidebarView::Workspaces,
+                    SidebarView::Sessions,
+                    SidebarView::Activity,
+                ],
+            ),
+        ] {
+            std::fs::write(&path, format!("[interface]\n{older}\n")).unwrap();
+            let settings = Settings::load(&path).unwrap();
+            assert_eq!(shown(&settings.interface), expected, "{older}");
+            settings.save(&path).unwrap();
+            assert_eq!(Settings::load(&path).unwrap(), settings);
+        }
+    }
+
+    #[test]
     fn sidebar_defaults_and_empty_selection_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
         std::fs::write(
             &path,
-            "[notifications]\neach_process = false\n[interface]\nactivity_by_priority = false\n",
+            "[notifications]\neach_process = false\ninclude_idle = true\n[interface]\nactivity_by_priority = false\n",
         )
         .unwrap();
         let settings = Settings::load(&path).unwrap();
@@ -1182,6 +1331,7 @@ mod tests {
         settings.save(&path).unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(!saved.contains("each_process"));
+        assert!(!saved.contains("include_idle"));
         assert!(!saved.contains("activity_by_priority"));
 
         let mut state = State::default();

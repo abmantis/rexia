@@ -5,6 +5,7 @@ pub mod git_branch;
 pub mod keymap;
 pub mod noctalia;
 pub mod notify;
+pub mod panes;
 pub mod quick_look;
 pub mod rex;
 pub mod settings;

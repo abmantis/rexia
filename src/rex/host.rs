@@ -369,6 +369,8 @@ pub type Reply = oneshot::Sender<Result<Value, String>>;
 pub enum HostCommand {
     /// Show this host's selected session, or stop streaming while it's hidden.
     Visible(bool),
+    /// Stream these blocks whichever session shows, for a workspace that holds them.
+    Watch(HashSet<String>),
     Select(String),
     /// Load a session's tabs without changing the selection or streaming its panes.
     LoadSession(String),
@@ -522,6 +524,21 @@ impl HostHandle {
             wake,
             frames,
         }
+    }
+
+    /// A host without a server: its model is the caller's to fill, and so are the commands
+    /// sent to it.
+    pub fn client_side(endpoint: Endpoint) -> (Self, flume::Receiver<HostCommand>) {
+        let (commands, receiver) = flume::unbounded();
+        let (_, wake) = flume::bounded(1);
+        let handle = Self {
+            endpoint,
+            model: Arc::default(),
+            commands,
+            wake,
+            frames: FrameChanges::default(),
+        };
+        (handle, receiver)
     }
 
     pub fn send(&self, command: HostCommand) {
@@ -746,6 +763,8 @@ struct Host {
     link: SharedLink,
     workers: HashMap<String, Worker>,
     visible: bool,
+    /// Blocks a workspace shows, streamed whatever this host's own tab is.
+    watched: HashSet<String>,
     preferred: Option<String>,
     keymap_request: Option<Value>,
     theme: Option<TerminalTheme>,
@@ -766,6 +785,7 @@ async fn run(
         link: Arc::default(),
         workers: HashMap::new(),
         visible: true,
+        watched: HashSet::new(),
         preferred,
         keymap_request: None,
         theme: None,
@@ -828,6 +848,7 @@ async fn run(
                         host.shared.update(|m| m.selected = Some(id));
                     }
                     Ok(HostCommand::Visible(visible)) => host.visible = visible,
+                    Ok(HostCommand::Watch(blocks)) => host.watched = blocks,
                     Ok(HostCommand::Keymap(request)) => host.keymap_request = Some(request),
                     Ok(HostCommand::TerminalTheme(theme)) => host.set_theme(theme),
                     Ok(HostCommand::DefaultCursor(shape)) => host.set_cursor(shape),
@@ -1433,6 +1454,7 @@ impl Host {
     ) -> Result<()> {
         match command {
             HostCommand::Visible(visible) => self.visible = visible,
+            HostCommand::Watch(blocks) => self.watched = blocks,
             HostCommand::LoadSession(id) => {
                 if !floors.views.contains_key(&id)
                     && let Err(error) = self.attach(control, floors, &id).await
@@ -1782,7 +1804,7 @@ impl Host {
                     }
                 }
             }
-            let visible = if self.visible {
+            let mut visible: HashSet<String> = if self.visible {
                 m.view()
                     .and_then(View::active_window)
                     .map(|w| {
@@ -1796,6 +1818,8 @@ impl Host {
             } else {
                 HashSet::new()
             };
+            let watched = self.watched.iter();
+            visible.extend(watched.filter(|id| known.contains_key(*id)).cloned());
             // Pre-warm a few neighboring tabs, without opening an unbounded number
             // of data connections in a session with many tabs.
             let mut warm = visible.clone();
