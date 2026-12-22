@@ -16,6 +16,7 @@ icons![
     "arrow-back-up",
     "arrows-maximize",
     "arrows-minimize",
+    "arrows-move",
     "bell",
     "bell-off",
     "brand-git",

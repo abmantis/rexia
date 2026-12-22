@@ -270,8 +270,9 @@ Working:
   Mac's ⌘-drag), drops beside another pane on the side that lights up, onto another tab to
   move into it, or between tabs (or after the last) to become a tab of its own. A drag
   starts once the pointer moves a few pixels, carries the tab's or pane's title, and
-  Escape cancels it. The pointer is an open hand over a pane header and a closed one while
-  the pane moves. Ctrl-click still opens a link, on release over the same cell, so a
+  Escape cancels it. A pane header is two islands, its icon and title and its buttons. Over
+  the title the pointer is an open hand and the icon becomes a move arrow; the hand
+  closes while the pane moves. Ctrl-click still opens a link, on release over the same cell, so a
   Ctrl-drag that starts on one doesn't open it.
 
 - Mute Tab: right-clicking a tab in the sidebar opens its menu (Rename

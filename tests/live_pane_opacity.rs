@@ -314,11 +314,17 @@ fn only_backgrounds_follow_pane_and_window_focus() {
     settings(&mut h, |s| s.interface.sidebar_opacity = 1.);
     std::thread::sleep(std::time::Duration::from_millis(400));
     h.pump();
-    let floating = pixel(&mut h, header);
+    let title = h
+        .workspace(|ws| ws.element_bounds(&format!("header:{first}")))
+        .unwrap();
+    let edge = Point::new(title.right() - gpui::px(3.), title.center().y);
+    let floating = pixel(&mut h, edge);
     assert!(
         floating[2] < 250,
         "the floating header covers it: {floating:?}"
     );
+    // Between the title and the buttons, the terminal still shows.
+    background(pixel(&mut h, header), 0x0000ff, 1.);
 
     for setting in [
         "interface.active_pane_opacity",

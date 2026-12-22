@@ -283,11 +283,13 @@ fn exercise_floating_header(sidebar: bool) {
     );
 
     let click_control = |h: &mut Harness, block, index: u8| {
-        let bounds = title(h, block);
+        let buttons = h.wait_ui("the floating buttons", |ws| {
+            ws.element_bounds(&format!("header-buttons:{block}"))
+        });
         let inline_index = if sidebar { 0 } else { index };
         let at = point(
-            bounds.right() + px(17. + f32::from(inline_index) * 28.),
-            bounds.center().y,
+            buttons.left() + px(14. + f32::from(inline_index) * 24.),
+            buttons.center().y,
         );
         let area = h.workspace(Workspace::pane_area);
         assert!(

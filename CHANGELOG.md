@@ -9,6 +9,9 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Pane headers are slightly taller, with the icon and title on one island and the
+  buttons on another. The islands follow the pane's corners and sit on the
+  terminal's own background. Over the title, the icon becomes a move arrow.
 - In Settings, the highlight behind the chosen option slides to a new choice, at the
   speed of Interface › Animation. The color settings' named choices sit on a track
   like the rest.

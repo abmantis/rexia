@@ -1609,6 +1609,7 @@ impl Workspace {
                     header_fill,
                     opacity,
                     faded_header,
+                    (!self.headers_docked()).then(|| header_spots.clone().unwrap_or_default()),
                     theme,
                     cx,
                 )
@@ -1616,17 +1617,8 @@ impl Workspace {
             let (docked_header, floating_header) = if self.headers_docked() {
                 (header, None)
             } else {
-                let spots = header_spots.clone().unwrap_or_default();
-                let floated = header.map(|header| {
-                    self.render_floating_header(
-                        &pane.block_id,
-                        header,
-                        corner,
-                        &spots,
-                        gpui_window,
-                        theme,
-                    )
-                });
+                let floated = header
+                    .map(|header| self.render_floating_header(&pane.block_id, header, gpui_window));
                 (None, floated)
             };
             let highlighted = is_focused && highlighting;
@@ -1802,7 +1794,7 @@ impl Workspace {
         if !minimized.is_empty() {
             let corner = self.settings.interface.minimized_corner;
             let header_offset = if self.headers_docked() && self.focused.is_some() {
-                px(34.)
+                px(header_reveal::HEADER_HEIGHT + 6.)
             } else {
                 px(0.)
             };
@@ -1964,6 +1956,8 @@ impl Workspace {
         Some(floating_layout::Layout::fit(node, rect, min_width, drag))
     }
 
+    /// A pane's header: an island with its icon and title, which drags it, and one with its
+    /// buttons. `spots` is given when it floats over the terminal instead of having a row.
     #[allow(clippy::too_many_arguments)]
     fn pane_header(
         &self,
@@ -1980,158 +1974,201 @@ impl Workspace {
         fill: Option<u32>,
         opacity: f32,
         faded: bool,
+        spots: Option<header_reveal::Spots>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let motion = self.status_motion(cx);
         let label = titles::pane_title(block, state);
         let status = self.mark_for(self.active, block_id, state);
-        let mut muted = if focused {
-            theme.text
-        } else {
-            theme.text_muted
-        };
-        // On the program's color, the title stays readable: dark on light, light on dark.
-        if let Some(rgb) = fill {
-            let light = crate::ui::text_color::luminance(rgb) > 0.35;
-            muted = gpui::hsla(
-                0.,
-                0.,
-                if light { 0.08 } else { 0.95 },
-                if focused { 1. } else { 0.7 },
-            );
-        }
-        let surface = fill.map_or(theme.surface, crate::ui::theme::color);
-        let surface_opacity = self
+        let docked = spots.is_none();
+        // A docked header continues the terminal under it: the program's color where that
+        // fills the padding, or the terminal's own background.
+        let default = self
             .panes
             .get(block_id)
-            .and_then(|pane| pane.read(cx).background())
-            .zip(fill)
-            .map_or(opacity, |(default, rgb)| {
-                super::terminal::background_opacity(rgb, default, opacity)
-            });
-        let id = block_id.to_owned();
-        let compact = floating.is_some()
-            && self.area.size.width > px(0.)
-            && inner_width + 0.01 < FLOATING_HEADER_MIN_WIDTH;
-        let padding = if overflow {
-            0.
-        } else if compact {
-            ((inner_width - SMALL_ICON_BUTTON_WIDTH - HEADER_GAP) / 2.).clamp(0., HEADER_PADDING)
-        } else {
-            HEADER_PADDING
+            .and_then(|pane| pane.read(cx).background());
+        let program = fill.filter(|rgb| Some(*rgb) != default);
+        let under = fill.or(default).filter(|_| docked);
+        let light = under.map(|rgb| crate::ui::text_color::luminance(rgb) > 0.35);
+        // The interface's text color, unless the color under it calls for the other kind.
+        let ink = match light {
+            Some(light) if program.is_some() || light == theme.dark => {
+                gpui::hsla(0., 0., if light { 0.08 } else { 0.95 }, 1.)
+            }
+            _ => theme.text,
         };
-        let gap = if compact {
-            HEADER_GAP.min((inner_width - SMALL_ICON_BUTTON_WIDTH).max(0.))
+        let muted = if focused {
+            ink
+        } else if ink == theme.text {
+            theme.text_muted
         } else {
-            HEADER_GAP
+            ink.opacity(0.7)
         };
-        let mut header = div()
-            .id(SharedString::from(format!("header-{block_id}")))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(gap))
-            .h(px(header_reveal::HEADER_HEIGHT))
-            .px(px(padding))
-            .when(faded, |d| d.opacity(0.55))
-            .border_b(theme.border_width)
-            .border_color(theme.border)
-            .text_size(px(12.))
-            .text_color(muted)
-            // Dragging the header moves the pane.
-            .cursor_grab()
-            .child(
-                div()
-                    .id(SharedString::from(format!("header-title-{block_id}")))
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .h_full()
-                    .items_center()
-                    .gap(px(6.))
-                    .relative()
-                    .child(self.track_bounds(format!("header:{block_id}"), cx))
-                    // A double-click on the title renames the pane.
-                    .on_click({
-                        let (block, label) = (block_id.to_owned(), label.clone());
-                        cx.listener(move |ws, event: &gpui::ClickEvent, window, cx| {
-                            if event.click_count() >= 2 {
-                                ws.open_rename(
-                                    overlay::RenameTarget::Block(block.clone()),
-                                    label.clone(),
-                                    window,
-                                    cx,
-                                );
-                            }
-                        })
-                    })
-                    .child(crate::ui::program_icons::render_icon(
-                        titles::program_icon(state),
-                        18.,
-                        muted,
-                        theme,
-                        self.panes
-                            .get(block_id)
-                            .and_then(|pane| pane.read(cx).default_colors()),
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .child(label),
-                    )
-                    .children(
-                        status.map(|(state, badge)| activity_mark(state, badge, &motion, theme)),
-                    ),
-            );
-        let surface = if faded {
+        let surface = under.map_or(theme.background.opacity(opacity), |rgb| {
+            let surface = crate::ui::theme::color(rgb);
+            default.map_or(surface, |default| {
+                surface.opacity(super::terminal::background_opacity(rgb, default, opacity))
+            })
+        });
+        let surface = if faded && program.is_some() {
             theme.background.blend(surface.opacity(0.55))
         } else {
             surface
         };
-        let background = div()
-            .rounded_t(pane_inner_radius(
+
+        let compact = floating.is_some()
+            && self.area.size.width > px(0.)
+            && inner_width + 0.01 < FLOATING_HEADER_MIN_WIDTH;
+        let needed = if compact {
+            FLOATING_HEADER_COMPACT_WIDTH
+        } else {
+            FLOATING_HEADER_MIN_WIDTH
+        };
+        let roomy = inner_width + 0.01 >= needed;
+        let spacing = if overflow {
+            HeaderSpacing::default()
+        } else if compact {
+            HeaderSpacing::compact(inner_width)
+        } else {
+            HeaderSpacing::FULL
+        };
+        let corner = pane_inner_radius(
+            theme,
+            floating.is_some(),
+            self.settings.interface.pane_style,
+        );
+        // Each curve shares its center with the one around it.
+        let island_radius = (corner - px(HEADER_INSET)).max(px(0.));
+        let button_radius = (island_radius - px(ISLAND_INSET)).max(px(0.));
+        let island = || {
+            self.header_island(
+                block_id,
+                spots.as_ref(),
+                island_radius,
+                ink.opacity(0.07),
                 theme,
-                floating.is_some(),
-                self.settings.interface.pane_style,
-            ))
-            // Over its pane, it sits on the floating surface instead.
-            .when(self.headers_docked(), |d| {
-                d.bg(surface.opacity(surface_opacity))
-            });
-        if floating.is_none() {
+            )
+            .h(px(ISLAND_HEIGHT))
+            .when(faded, |d| d.opacity(0.55))
+        };
+
+        let grip = SharedString::from(format!("pane-grip-{block_id}"));
+        let program_icon = crate::ui::program_icons::render_icon(
+            titles::program_icon(state),
+            18.,
+            muted,
+            theme,
+            self.panes
+                .get(block_id)
+                .and_then(|pane| pane.read(cx).default_colors()),
+        );
+        let title = island()
+            .id(SharedString::from(format!("header-title-{block_id}")))
+            .group(grip.clone())
+            // A short title still leaves enough to grab, where there's room for it.
+            .min_w(px(if roomy { HEADER_TITLE_WIDTH } else { 0. }))
+            .gap(px(6.))
+            .px(px(spacing.title))
+            // Dragging the title moves the pane.
+            .cursor_grab()
+            .child(self.track_bounds(format!("header:{block_id}"), cx))
+            // A double-click on the title renames the pane.
+            .on_click({
+                let (block, label) = (block_id.to_owned(), label.clone());
+                cx.listener(move |ws, event: &gpui::ClickEvent, window, cx| {
+                    if event.click_count() >= 2 {
+                        ws.open_rename(
+                            overlay::RenameTarget::Block(block.clone()),
+                            label.clone(),
+                            window,
+                            cx,
+                        );
+                    }
+                })
+            })
+            // Under the pointer, the icon shows that the pane can be moved.
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .size(px(18.))
+                    .child(
+                        div()
+                            .group_hover(grip.clone(), |d| d.invisible())
+                            .child(program_icon),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .invisible()
+                            .group_hover(grip, |d| d.visible())
+                            .child(icon("arrows-move").size(px(16.)).text_color(muted)),
+                    ),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(label),
+            )
+            .children(status.map(|(state, badge)| activity_mark(state, badge, &motion, theme)));
+
+        let press: PressListener = if let Some(layer) = floating {
+            let (layer_id, session) = (layer.to_owned(), session.to_owned());
+            Box::new(cx.listener(move |ws, event: &gpui::MouseDownEvent, _, cx| {
+                ws.drag = Some(Drag::Layer {
+                    session: session.clone(),
+                    layer_id: layer_id.clone(),
+                    start: event.position,
+                    origin: rect,
+                    bounds: rect,
+                });
+                cx.stop_propagation();
+            }))
+        } else {
             let grab = block_id.to_owned();
-            header = header.on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |ws, event: &gpui::MouseDownEvent, _, _| {
-                    ws.press_for_drag(dragging::Grab::Pane(grab.clone()), event.position)
-                }),
-            );
+            Box::new(cx.listener(move |ws, event: &gpui::MouseDownEvent, _, _| {
+                ws.press_for_drag(dragging::Grab::Pane(grab.clone()), event.position)
+            }))
+        };
+        let bar = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(spacing.gap))
+            .h(px(header_reveal::HEADER_HEIGHT))
+            .px(px(spacing.bar))
+            .text_size(px(12.))
+            .text_color(muted);
+        // A docked header drags from anywhere along it. Over a terminal only the title does,
+        // as the space between the islands is the terminal's.
+        let bar = if docked {
+            bar.rounded_t(corner)
+                .bg(surface)
+                .on_mouse_down(MouseButton::Left, press)
+                .child(title)
+        } else {
+            bar.child(title.on_mouse_down(MouseButton::Left, press))
+        };
+        if overflow {
+            return bar.into_any_element();
         }
+
+        let button_island = island()
+            .flex_none()
+            .gap(px(BUTTON_GAP))
+            .px(px(spacing.buttons))
+            .child(self.track_bounds(format!("header-buttons:{block_id}"), cx));
+        let id = block_id.to_owned();
+        let mut buttons = Vec::new();
         if let Some(layer) = floating {
-            let layer_id = layer.to_owned();
-            let session = session.to_owned();
-            header = header.on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |ws, event: &gpui::MouseDownEvent, _, cx| {
-                    ws.drag = Some(Drag::Layer {
-                        session: session.clone(),
-                        layer_id: layer_id.clone(),
-                        start: event.position,
-                        origin: rect,
-                        bounds: rect,
-                    });
-                    cx.stop_propagation();
-                }),
-            );
-            if overflow {
-                return background.child(header).into_any_element();
-            }
             if compact {
                 let block = block_id.to_owned();
                 let actions = small_icon_button(
@@ -2143,13 +2180,14 @@ impl Workspace {
                         ws.open_floating_header_menu(block.clone(), event.position(), cx);
                     }),
                 )
+                .rounded(button_radius)
                 .role(Role::Button)
                 .aria_label("Pane Actions")
                 .tooltip(crate::ui::components::tooltip("Pane Actions", None));
-                return background.child(header.child(actions)).into_any_element();
+                return bar.child(button_island.child(actions)).into_any_element();
             }
             let minimize = layer.to_owned();
-            header = header.child(
+            buttons.push(
                 small_icon_button(
                     SharedString::from(format!("minimize-{block_id}")),
                     "minus",
@@ -2162,70 +2200,65 @@ impl Workspace {
         }
         let (zoom_id, float_id, close_id, split_id) =
             (id.clone(), id.clone(), id.clone(), id.clone());
-        let header = header
-            .child(
-                small_icon_button(
-                    SharedString::from(format!("split-{block_id}")),
-                    "layout-columns",
-                    muted,
-                    theme,
-                    cx.listener(move |ws, _, _, cx| {
-                        ws.split(Some(split_id.clone()), true, true, cx)
-                    }),
-                )
-                .tooltip(self.tip("pane.split.right", None)),
+        buttons.extend([
+            small_icon_button(
+                SharedString::from(format!("split-{block_id}")),
+                "layout-columns",
+                muted,
+                theme,
+                cx.listener(move |ws, _, _, cx| ws.split(Some(split_id.clone()), true, true, cx)),
             )
-            .child(
-                small_icon_button(
-                    SharedString::from(format!("zoom-{block_id}")),
-                    if zoomed {
-                        "arrows-minimize"
-                    } else {
-                        "arrows-maximize"
-                    },
-                    muted,
-                    theme,
-                    cx.listener(move |ws, _, _, _| ws.toggle_zoom(zoom_id.clone())),
-                )
-                .tooltip(self.tip(
-                    "pane.zoom",
-                    Some(if zoomed { "Unzoom Pane" } else { "Zoom Pane" }),
-                )),
+            .tooltip(self.tip("pane.split.right", None)),
+            small_icon_button(
+                SharedString::from(format!("zoom-{block_id}")),
+                if zoomed {
+                    "arrows-minimize"
+                } else {
+                    "arrows-maximize"
+                },
+                muted,
+                theme,
+                cx.listener(move |ws, _, _, _| ws.toggle_zoom(zoom_id.clone())),
             )
-            .child(
-                small_icon_button(
-                    SharedString::from(format!("float-{block_id}")),
-                    if floating.is_some() {
-                        "picture-in-picture-off"
-                    } else {
-                        "picture-in-picture"
-                    },
-                    muted,
-                    theme,
-                    cx.listener(move |ws, _, _, _| ws.toggle_float(float_id.clone())),
-                )
-                .tooltip(self.tip(
-                    "pane.float",
-                    Some(if floating.is_some() {
-                        "Dock Pane"
-                    } else {
-                        "Float Pane"
-                    }),
-                )),
+            .tooltip(self.tip(
+                "pane.zoom",
+                Some(if zoomed { "Unzoom Pane" } else { "Zoom Pane" }),
+            )),
+            small_icon_button(
+                SharedString::from(format!("float-{block_id}")),
+                if floating.is_some() {
+                    "picture-in-picture-off"
+                } else {
+                    "picture-in-picture"
+                },
+                muted,
+                theme,
+                cx.listener(move |ws, _, _, _| ws.toggle_float(float_id.clone())),
             )
-            .child(
-                small_icon_button(
-                    SharedString::from(format!("close-{block_id}")),
-                    "x",
-                    muted,
-                    theme,
-                    cx.listener(move |ws, _, _, cx| {
-                        ws.request_close(close_guard::CloseTarget::Pane(close_id.clone()), cx)
-                    }),
-                )
-                .tooltip(self.tip("pane.close", None)),
-            );
-        background.child(header).into_any_element()
+            .tooltip(self.tip(
+                "pane.float",
+                Some(if floating.is_some() {
+                    "Dock Pane"
+                } else {
+                    "Float Pane"
+                }),
+            )),
+            small_icon_button(
+                SharedString::from(format!("close-{block_id}")),
+                "x",
+                muted,
+                theme,
+                cx.listener(move |ws, _, _, cx| {
+                    ws.request_close(close_guard::CloseTarget::Pane(close_id.clone()), cx)
+                }),
+            )
+            .tooltip(self.tip("pane.close", None)),
+        ]);
+        let buttons = buttons
+            .into_iter()
+            .map(|button| button.rounded(button_radius));
+        bar.child(button_island.children(buttons))
+            .into_any_element()
     }
 
     fn divider(
@@ -2344,13 +2377,64 @@ fn resize_pane(session: &str, divider: &view::Divider) -> (&'static str, Value) 
 const SIDEBAR_HOVER: f32 = 0.1;
 const SIDEBAR_SELECTED: f32 = 0.15;
 
-const HEADER_GAP: f32 = 6.;
-const HEADER_PADDING: f32 = 8.;
+type PressListener = Box<dyn Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App)>;
+
+/// Between a header's islands and the edges of its pane.
+const HEADER_INSET: f32 = 4.;
+const ISLAND_HEIGHT: f32 = header_reveal::HEADER_HEIGHT - 2. * HEADER_INSET;
+/// Between an island's buttons and its edges.
+const ISLAND_INSET: f32 = (ISLAND_HEIGHT - SMALL_ICON_BUTTON_WIDTH) / 2.;
+const BUTTON_GAP: f32 = 2.;
+/// The least a title's island takes where there's room for it.
 const HEADER_TITLE_WIDTH: f32 = 48.;
-const FLOATING_HEADER_MIN_WIDTH: f32 =
-    5. * (SMALL_ICON_BUTTON_WIDTH + HEADER_GAP) + 2. * HEADER_PADDING + HEADER_TITLE_WIDTH;
-const FLOATING_HEADER_COMPACT_WIDTH: f32 =
-    SMALL_ICON_BUTTON_WIDTH + HEADER_GAP + 2. * HEADER_PADDING + HEADER_TITLE_WIDTH;
+const FLOATING_HEADER_MIN_WIDTH: f32 = HeaderSpacing::FULL.width()
+    + HEADER_TITLE_WIDTH
+    + 5. * SMALL_ICON_BUTTON_WIDTH
+    + 4. * BUTTON_GAP;
+const FLOATING_HEADER_COMPACT_WIDTH: f32 = HeaderSpacing::FULL.width()
+    - 2. * HeaderSpacing::FULL.title
+    + HEADER_TITLE_WIDTH
+    + SMALL_ICON_BUTTON_WIDTH;
+
+/// The space in a header: at the bar's ends, between the islands, and at the ends of the
+/// title's island and the buttons'.
+#[derive(Clone, Copy, Debug, Default)]
+struct HeaderSpacing {
+    bar: f32,
+    gap: f32,
+    title: f32,
+    buttons: f32,
+}
+
+impl HeaderSpacing {
+    const FULL: Self = Self {
+        bar: HEADER_INSET,
+        gap: 6.,
+        title: 6.,
+        buttons: ISLAND_INSET,
+    };
+
+    const fn width(self) -> f32 {
+        2. * (self.bar + self.title + self.buttons) + self.gap
+    }
+
+    /// What fits a header `width` wide beside its one button, giving up the title's space
+    /// first and the bar's ends last.
+    fn compact(width: f32) -> Self {
+        let mut room = (width - SMALL_ICON_BUTTON_WIDTH).max(0.);
+        let mut take = |sides: f32, want: f32| {
+            let space = want.min(room / sides);
+            room -= space * sides;
+            space
+        };
+        Self {
+            bar: take(2., Self::FULL.bar),
+            buttons: take(2., Self::FULL.buttons),
+            gap: take(1., Self::FULL.gap),
+            title: take(2., Self::FULL.title),
+        }
+    }
+}
 
 /// A line where a dragged divider will land.
 fn divider_guide(divider: &view::Divider, theme: &Theme) -> AnyElement {
@@ -3117,5 +3201,24 @@ mod pane_inset_tests {
         );
         let floating = pane_inset(left, true, 8.);
         assert_eq!([floating.left, floating.right], [4.; 2]);
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    #[test]
+    fn a_compact_header_fits_its_pane() {
+        for width in 22..=FLOATING_HEADER_COMPACT_WIDTH as u16 {
+            let width = f32::from(width);
+            let spacing = HeaderSpacing::compact(width);
+            assert!(
+                spacing.width() + SMALL_ICON_BUTTON_WIDTH <= width + 0.01,
+                "{spacing:?} in {width}px"
+            );
+        }
+        let roomy = HeaderSpacing::compact(FLOATING_HEADER_COMPACT_WIDTH);
+        assert!((roomy.width() - HeaderSpacing::FULL.width()).abs() < 0.01);
     }
 }

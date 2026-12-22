@@ -11,15 +11,15 @@ use super::{
 };
 use crate::{settings::PaneHeaders, ui::theme::Theme};
 use gpui::{
-    AnyElement, Bounds, Context, Corners, DispatchPhase, Hitbox, HitboxBehavior, IntoElement,
-    MouseExitEvent, MouseMoveEvent, Pixels, Point, Window, canvas, div, prelude::*,
+    AnyElement, Bounds, Context, Corners, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla,
+    IntoElement, MouseExitEvent, MouseMoveEvent, Pixels, Point, Window, canvas, div, prelude::*,
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
 /// How long Reveal Pane Header shows the header.
 const REVEAL_FOR: Duration = Duration::from_secs(4);
-/// A pane header's height.
-pub(super) const HEADER_HEIGHT: f32 = 28.;
+/// A pane header's height: its islands and the space around them.
+pub(super) const HEADER_HEIGHT: f32 = 36.;
 /// How far past a header the pointer can stray before it goes.
 const SLACK: f32 = 12.;
 
@@ -77,7 +77,8 @@ impl Spots {
         .size_full()
     }
 
-    /// Records the header it's a child of, which keeps the pointer from the card under it.
+    /// Records the header island it's a child of, which keeps the pointer from the card
+    /// under it.
     fn header(&self, block: &str) -> impl IntoElement + use<> {
         let (spots, block) = (self.0.clone(), block.to_owned());
         canvas(
@@ -236,22 +237,13 @@ impl Workspace {
         }));
     }
 
-    /// `header` over the top of its pane, on the floating sidebar's surface and blur, with
-    /// the pane's own top corners.
+    /// `header` over the top of its pane, fading in and out.
     pub(super) fn render_floating_header(
         &self,
         block: &str,
         header: AnyElement,
-        radius: Pixels,
-        spots: &Spots,
         window: &Window,
-        theme: &Theme,
     ) -> AnyElement {
-        let corners = Corners {
-            top_left: radius,
-            top_right: radius,
-            ..Default::default()
-        };
         let fade = self.reveal.headers.fades.get(block);
         let opacity = fade.filter(|fade| fade.running()).map_or(1., |fade| {
             window.request_animation_frame();
@@ -267,20 +259,38 @@ impl Workspace {
             // An animation element would fade it too, but gives what's inside new
             // identities as it ends, which drops a tooltip or click under way.
             .opacity(opacity)
+            .child(header)
+            .into_any_element()
+    }
+
+    /// One of a header's islands. In a docked header it's a `tint` on the pane; over a
+    /// terminal, given the frame's `spots`, it has the floating sidebar's surface and blur.
+    pub(super) fn header_island(
+        &self,
+        block: &str,
+        spots: Option<&Spots>,
+        radius: Pixels,
+        tint: Hsla,
+        theme: &Theme,
+    ) -> Div {
+        let island = div().relative().flex().items_center().rounded(radius);
+        let Some(spots) = spots else {
+            return island.bg(tint);
+        };
+        island
             // The terminal under it still scrolls.
             .block_mouse_except_scroll()
             .children(backdrop_blur(
                 self.settings.interface.sidebar_opacity(),
-                corners,
+                Corners::all(radius),
             ))
             .child(
                 div()
-                    .relative()
-                    .rounded_t(radius)
-                    .bg(self.sidebar_surface(theme))
-                    .child(spots.header(block))
-                    .child(header),
+                    .absolute()
+                    .inset_0()
+                    .rounded(radius)
+                    .bg(self.sidebar_surface(theme)),
             )
-            .into_any_element()
+            .child(spots.header(block))
     }
 }
