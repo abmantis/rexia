@@ -32,6 +32,10 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   are, instead of dots after its title.
 - Activity leaves out idle programs. The setting that included them is gone.
 
+### Fixed
+
+- Ctrl-dragging a pane that isn't focused picks it up on the first press.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added

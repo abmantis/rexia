@@ -1443,7 +1443,12 @@ impl TerminalPane {
         let at = self.cell_at(event.position);
         self.pointer = Some(at);
         if focus_only {
-            cx.stop_propagation();
+            // The program doesn't hear this press, but Ctrl held still picks the pane up.
+            let m = &event.modifiers;
+            let picks_up = m.control && !m.shift && !m.alt && !m.platform;
+            if !(event.button == MouseButton::Left && picks_up) {
+                cx.stop_propagation();
+            }
             cx.notify();
             return;
         }
