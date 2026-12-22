@@ -7,7 +7,8 @@ use super::{
     Workspace, activity_mark,
     close_guard::CloseTarget,
     dragging::{Grab, SessionPreviewRows, SidebarList},
-    header_reveal, motion,
+    header_reveal,
+    motion::HoverFade,
 };
 use crate::{
     rex::{host::HostModel, view},
@@ -22,7 +23,7 @@ use gpui::{
     prelude::*, px,
 };
 use serde_json::json;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const CHIP_HEIGHT: f32 = 34.;
 const CHIP_LEFT: f32 = 8.;
@@ -36,28 +37,6 @@ const CENTERING: f32 =
 const TITLE_MAX_WIDTH: f32 = 200.;
 /// Between the chips and the panes' edges.
 const MARGIN: f32 = 12.;
-
-/// A chip's buttons coming up under the pointer, or going.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct ChipHover {
-    over: bool,
-    /// How far up they were when the pointer came or went.
-    from: f32,
-    started: Instant,
-}
-
-impl ChipHover {
-    /// How far up the buttons are, from 0 to 1, and whether they're still moving.
-    fn shown(self, duration: Duration, curve: fn(f32) -> f32, now: Instant) -> (f32, bool) {
-        let target = f32::from(u8::from(self.over));
-        let elapsed = now.saturating_duration_since(self.started);
-        if elapsed >= duration {
-            return (target, false);
-        }
-        let t = curve(elapsed.as_secs_f32() / duration.as_secs_f32());
-        (self.from + (target - self.from) * t, true)
-    }
-}
 
 type LayerAction = fn(&mut Workspace, &str, &mut Context<Workspace>);
 
@@ -151,7 +130,7 @@ impl Workspace {
             .block_mouse_except_scroll()
             .child(self.track_bounds(format!("minimized:{id}"), cx))
             .on_hover(cx.listener(move |ws, over: &bool, _, cx| {
-                let hover = ChipHover {
+                let hover = HoverFade {
                     over: *over,
                     from: ws.chip_shown(&hovered, cx).0,
                     started: Instant::now(),
@@ -306,15 +285,7 @@ impl Workspace {
 
     /// How far up `layer`'s buttons are, and whether they're still moving.
     fn chip_shown(&self, layer: &str, cx: &Context<Self>) -> (f32, bool) {
-        let style = self.settings.interface.animation;
-        let duration = style.duration().filter(|_| !cx.reduce_motion());
-        self.chip_hovers.get(layer).map_or((0., false), |hover| {
-            hover.shown(
-                duration.unwrap_or_default(),
-                motion::easing(style),
-                Instant::now(),
-            )
-        })
+        self.hover_level(self.chip_hovers.get(layer).copied(), cx)
     }
 
     /// The minimized windows of `tab`, in the order their chips are shown.
@@ -397,33 +368,5 @@ impl Workspace {
             );
             anchor = block;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn leaving_a_chip_midway_turns_back_from_there() {
-        let start = Instant::now();
-        let at = |ms| start + Duration::from_millis(ms);
-        let shown = |hover: ChipHover, now| hover.shown(Duration::from_millis(100), |t| t, now);
-        let over = ChipHover {
-            over: true,
-            from: 0.,
-            started: start,
-        };
-        assert_eq!(shown(over, start), (0., true));
-        assert_eq!(shown(over, at(50)), (0.5, true));
-        assert_eq!(shown(over, at(100)), (1., false));
-
-        let left = ChipHover {
-            over: false,
-            from: 0.5,
-            started: at(50),
-        };
-        assert_eq!(shown(left, at(50)), (0.5, true));
-        assert_eq!(shown(left, at(150)), (0., false));
     }
 }

@@ -4,15 +4,25 @@ use std::collections::HashMap;
 
 /// The number of minimum-width columns a split tree needs side by side.
 pub(super) fn columns(node: &Node) -> usize {
+    across(node, false)
+}
+
+/// The number of panes a split tree stacks at its tallest.
+pub(super) fn rows(node: &Node) -> usize {
+    across(node, true)
+}
+
+/// The most panes a line across the split tree meets, down it if `vertical`.
+fn across(node: &Node, vertical: bool) -> usize {
     let Some(split) = &node.split else {
         return 1;
     };
-    let before = columns(&split.before);
-    let after = columns(&split.after);
-    if split.direction == "vertical" {
-        before.max(after)
-    } else {
+    let before = across(&split.before, vertical);
+    let after = across(&split.after, vertical);
+    if (split.direction == "vertical") == vertical {
         before + after
+    } else {
+        before.max(after)
     }
 }
 

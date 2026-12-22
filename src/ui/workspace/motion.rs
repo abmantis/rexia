@@ -4,8 +4,11 @@
 //! new size on every frame.
 use super::Workspace;
 use crate::rex::view::Rect;
-use gpui::Context;
-use std::{collections::HashMap, time::Instant};
+use gpui::{App, Context};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 /// Where a pane is and, while it moves, where it came from.
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +41,28 @@ pub fn easing(style: crate::settings::AnimationStyle) -> fn(f32) -> f32 {
     }
 }
 
+/// Something that comes up while the pointer is over it, and goes once it leaves.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HoverFade {
+    pub over: bool,
+    /// How far up it was when the pointer came or went.
+    pub from: f32,
+    pub started: Instant,
+}
+
+impl HoverFade {
+    /// How far up it is, from 0 to 1, and whether it's still moving.
+    fn level(self, duration: Duration, curve: fn(f32) -> f32, now: Instant) -> (f32, bool) {
+        let target = f32::from(u8::from(self.over));
+        let elapsed = now.saturating_duration_since(self.started);
+        if elapsed >= duration {
+            return (target, false);
+        }
+        let t = curve(elapsed.as_secs_f32() / duration.as_secs_f32());
+        (self.from + (target - self.from) * t, true)
+    }
+}
+
 /// What a pane draws now: its place, and the move it's making.
 pub enum PanePlace {
     Still,
@@ -46,6 +71,15 @@ pub enum PanePlace {
 }
 
 impl Workspace {
+    /// How far up `hover` is at the chosen animation style, and whether it's still moving.
+    pub(super) fn hover_level(&self, hover: Option<HoverFade>, cx: &App) -> (f32, bool) {
+        let style = self.settings.interface.animation;
+        let duration = style.duration().filter(|_| !cx.reduce_motion());
+        hover.map_or((0., false), |hover| {
+            hover.level(duration.unwrap_or_default(), easing(style), Instant::now())
+        })
+    }
+
     fn motion_running(&self, started: Instant) -> bool {
         self.settings
             .interface
@@ -191,5 +225,33 @@ pub fn lerp(from: Rect, to: Rect, t: f32) -> Rect {
         y: from.y + (to.y - from.y) * t,
         w: from.w + (to.w - from.w) * t,
         h: from.h + (to.h - from.h) * t,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaving_midway_turns_back_from_there() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let level = |hover: HoverFade, now| hover.level(Duration::from_millis(100), |t| t, now);
+        let over = HoverFade {
+            over: true,
+            from: 0.,
+            started: start,
+        };
+        assert_eq!(level(over, start), (0., true));
+        assert_eq!(level(over, at(50)), (0.5, true));
+        assert_eq!(level(over, at(100)), (1., false));
+
+        let left = HoverFade {
+            over: false,
+            from: 0.5,
+            started: at(50),
+        };
+        assert_eq!(level(left, at(50)), (0.5, true));
+        assert_eq!(level(left, at(150)), (0., false));
     }
 }

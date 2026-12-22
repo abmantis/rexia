@@ -19,6 +19,7 @@ mod header_reveal;
 mod highlight;
 mod host_icons;
 pub mod hover_card;
+mod layer_resize;
 pub mod links;
 mod minimized;
 pub mod motion;
@@ -189,6 +190,8 @@ enum Drag {
         start: Point<Pixels>,
         origin: Rect,
         bounds: Rect,
+        /// Its edges are moving, rather than all of it.
+        resize: Option<layer_resize::Resize>,
     },
 }
 
@@ -316,7 +319,11 @@ pub struct Workspace {
     host_drag: Option<(usize, usize)>,
     sessions_scroll: gpui::ScrollHandle,
     /// The minimized windows' chips the pointer has been over, by layer.
-    chip_hovers: HashMap<String, minimized::ChipHover>,
+    chip_hovers: HashMap<String, motion::HoverFade>,
+    /// The floating windows whose edges the pointer has been on, by layer.
+    layer_hovers: HashMap<String, layer_resize::LayerHover>,
+    /// A floating window's bounds on their way to the server.
+    pending_bounds: Option<layer_resize::PendingBounds>,
     sidebar_scroll_target: Option<String>,
     sidebar_scroll_pending: bool,
     /// Git branches by directory, with when each was read, for sessions' subtitles.
@@ -574,6 +581,8 @@ impl Workspace {
             host_drag: None,
             sessions_scroll: gpui::ScrollHandle::new(),
             chip_hovers: HashMap::new(),
+            layer_hovers: HashMap::new(),
+            pending_bounds: None,
             sidebar_scroll_target: None,
             sidebar_scroll_pending: false,
             branches: RefCell::default(),
@@ -1291,10 +1300,20 @@ impl Workspace {
                     send = Some(resize_pane(session, divider));
                 }
             }
-            Some(Drag::Layer { origin, bounds, .. }) => {
+            Some(Drag::Layer {
+                origin,
+                bounds,
+                resize,
+                ..
+            }) => {
                 let (sx, sy) = start_fraction.unwrap_or((fx, fy));
-                bounds.x = (origin.x + fx - sx).clamp(0., 1. - origin.w);
-                bounds.y = (origin.y + fy - sy).clamp(0., 1. - origin.h);
+                let (dx, dy) = (fx - sx, fy - sy);
+                if let Some(resize) = resize {
+                    *bounds = resize.apply(*origin, dx, dy);
+                } else {
+                    bounds.x = (origin.x + dx).clamp(0., 1. - origin.w);
+                    bounds.y = (origin.y + dy).clamp(0., 1. - origin.h);
+                }
             }
             None => return,
         }
@@ -1330,13 +1349,16 @@ impl Workspace {
                 layer_id,
                 origin,
                 bounds,
+                resize,
                 ..
-            }) if bounds != origin => self.call(
-                "session.resize_layer",
-                json!({"session_id": session, "layer_id": layer_id,
-                    "bounds": [bounds.x, bounds.y, bounds.w, bounds.h]}),
-            ),
-            Some(Drag::Layer { .. }) => {}
+            }) => {
+                if resize.is_some() {
+                    self.layer_released(&layer_id, cx);
+                }
+                if bounds != origin {
+                    self.set_layer_bounds(&session, layer_id, bounds, cx);
+                }
+            }
             None => return,
         }
         cx.notify();
@@ -1431,6 +1453,7 @@ impl Workspace {
         let focused = window.focused_block_id.clone();
         let zoomed = window.zoomed_block_id.is_some();
         let mut panes = window.panes();
+        self.settle_layers(&window);
         let floating_layouts: HashMap<_, _> = window
             .layers
             .iter()
@@ -1493,6 +1516,19 @@ impl Workspace {
                                 cx,
                             ));
                         }
+                        let id = Some(layer);
+                        let layer = window.layers.iter().find(|l| l.layer_id.as_deref() == id);
+                        area = area.children(layer.and_then(|layer| {
+                            ws.render_layer_frame(
+                                &session,
+                                layer,
+                                layout.rect,
+                                gap,
+                                gpui_window,
+                                theme,
+                                cx,
+                            )
+                        }));
                     }
                 } else if let Some(dividers) = tiled_dividers.take() {
                     for divider in dividers {
@@ -1829,6 +1865,28 @@ impl Workspace {
         }
     }
 
+    /// The least width of each of `layer`'s columns, as a fraction of the pane area, and how
+    /// many it has.
+    fn layer_min_width(&self, layer: &view::Layer, theme: &Theme) -> (f64, f64) {
+        let area = f32::from(self.area.size.width);
+        // Headers on hover count whether or not they're showing, so the layer keeps its size.
+        let has_headers =
+            !layer.blocks.is_empty() && self.settings.interface.pane_headers != PaneHeaders::Hidden;
+        let columns = layer.layout.as_ref().map_or(1, floating_layout::columns) as f64;
+        let min_width = if area > 0. && has_headers {
+            let frame = self.pane_gap() + 2. * f32::from(theme.border_width);
+            let full = f64::from(FLOATING_HEADER_MIN_WIDTH + frame) / f64::from(area);
+            if full * columns <= 1. {
+                full
+            } else {
+                f64::from(FLOATING_HEADER_COMPACT_WIDTH + frame) / f64::from(area)
+            }
+        } else {
+            0.
+        };
+        (min_width, columns)
+    }
+
     /// Fit the layer independently of its ratios so dragging a split can't move the frame.
     fn fit_floating_layer<'a>(
         &self,
@@ -1841,22 +1899,7 @@ impl Workspace {
         if layer.kind == "tiled" || layer.state.as_deref() == Some("minimized") || rect.w <= 0. {
             return None;
         }
-        let area = f32::from(self.area.size.width);
-        // Headers on hover count whether or not they're showing, so the layer keeps its size.
-        let has_headers =
-            !layer.blocks.is_empty() && self.settings.interface.pane_headers != PaneHeaders::Hidden;
-        let columns = floating_layout::columns(node) as f64;
-        let min_width = if area > 0. && has_headers {
-            let frame = self.pane_gap() + 2. * f32::from(theme.border_width);
-            let full = f64::from(FLOATING_HEADER_MIN_WIDTH + frame) / f64::from(area);
-            if full * columns <= 1. {
-                full
-            } else {
-                f64::from(FLOATING_HEADER_COMPACT_WIDTH + frame) / f64::from(area)
-            }
-        } else {
-            0.
-        };
+        let (min_width, columns) = self.layer_min_width(layer, theme);
         rect.w = rect.w.max((min_width * columns).min(1.));
         rect.x = rect.x.clamp(0., (1. - rect.w).max(0.));
         if let Some(Drag::Layer {
@@ -1865,6 +1908,8 @@ impl Workspace {
             && layer_id == id
         {
             rect = *bounds;
+        } else if let Some(pending) = self.pending_bounds.as_ref().filter(|p| p.layer == id) {
+            rect = pending.bounds;
         }
         let drag = match &self.drag {
             Some(Drag::Divider {
@@ -2051,6 +2096,7 @@ impl Workspace {
                     start: event.position,
                     origin: rect,
                     bounds: rect,
+                    resize: None,
                 });
                 cx.stop_propagation();
             }))
@@ -3062,6 +3108,7 @@ impl Render for Workspace {
             .children(self.render_context_menu(&theme, cx))
             .children(self.render_drag(&theme, cx))
             .children(self.moving_pane().then(dragging::grabbing_cursor))
+            .children(self.resize_cursor())
             .children(self.render_ssh_question(&theme, cx))
             .children(self.render_focus_trail(window, &theme, cx))
     }

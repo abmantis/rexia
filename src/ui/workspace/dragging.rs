@@ -264,7 +264,7 @@ impl Workspace {
     /// minimized one's chip.
     pub(super) fn moving_pane(&self) -> bool {
         matches!(self.dragging(), Some(Grab::Pane(_) | Grab::Minimized(..)))
-            || matches!(self.drag, Some(Drag::Layer { .. }))
+            || matches!(self.drag, Some(Drag::Layer { resize: None, .. }))
     }
 
     /// Whether a list runs across: everything along the top or bottom, and a session's

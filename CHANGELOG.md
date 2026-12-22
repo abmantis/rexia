@@ -7,6 +7,11 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Resize a floating window by dragging any edge or corner. With the pointer on one, the
+  window's border glows and the pointer shows which way it resizes.
+
 ### Changed
 
 - A minimized floating window's chip shows its program's icon and status. On hover
@@ -24,6 +29,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A floating window you've moved no longer jumps back for a moment before the server
+  answers.
 - Light borders no longer look thinner around rounded corners than along straight
   edges.
 - Rexia opens its window from a terminal that doesn't name a display, using
