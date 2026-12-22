@@ -498,6 +498,8 @@ pub struct InterfaceSettings {
     #[serde(alias = "toolbar_behavior")]
     pub sidebar_behavior: SidebarBehavior,
     pub sidebar_tabs: SidebarTabs,
+    /// The sidebar shows one host at a time, with a switcher for the others.
+    pub host_spaces: bool,
     /// With the tabs above the panes, whether their strip is always there or floats over
     /// the panes when the pointer comes near their top. Hidden isn't offered.
     pub tab_strip_behavior: SidebarBehavior,
@@ -510,6 +512,8 @@ pub struct InterfaceSettings {
     pub glow_distance: f32,
     /// The panes bend toward the edge under a hover sidebar's glow.
     pub bend_under_glow: bool,
+    /// The panes' colors split apart under a hover sidebar's glow, as through a lens.
+    pub aberration_under_glow: bool,
     /// The edge Toggle Sidebar Position goes to: a side from the top or bottom, and back.
     #[serde(alias = "vertical_side")]
     pub toggle_edge: SidebarEdge,
@@ -570,11 +574,13 @@ impl Default for InterfaceSettings {
             sidebar_edge: SidebarEdge::Left,
             sidebar_behavior: SidebarBehavior::Always,
             sidebar_tabs: SidebarTabs::Sidebar,
+            host_spaces: false,
             tab_strip_behavior: SidebarBehavior::Always,
             sidebar_toggle_behavior: SidebarBehavior::Hover,
             reveal_distance: 24.,
             glow_distance: 96.,
             bend_under_glow: true,
+            aberration_under_glow: true,
             toggle_edge: SidebarEdge::Top,
             animation: AnimationStyle::Natural,
             animate_status_in_background: true,
@@ -760,7 +766,7 @@ impl NoticePosition {
 pub struct NotificationSettings {
     /// Where in-app notices float in the window.
     pub notice_position: NoticePosition,
-    /// Show working dots and attention badges on tabs.
+    /// Show program status marks on tabs.
     pub activity_in_tabs: bool,
     pub activity_dot_position: ActivityDotPosition,
     /// Keep tabs whose programs report idle in the activity list.

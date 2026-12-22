@@ -26,10 +26,12 @@ pub fn group(path: &str) -> &'static str {
             || matches!(
                 field,
                 "trackpad_gestures"
+                    | "host_spaces"
                     | "cycle_all_hosts"
                     | "reveal_distance"
                     | "glow_distance"
                     | "bend_under_glow"
+                    | "aberration_under_glow"
                     | "tab_strip_behavior"
             )
         {
@@ -90,6 +92,11 @@ const NAMES: &[(&str, &str, &str)] = &[
     ("interface.sidebar_edge", "sidebar-edge", "Sidebar position"),
     ("interface.sidebar_tabs", "sidebar-tabs", "Tabs"),
     (
+        "interface.host_spaces",
+        "host-spaces",
+        "Separate hosts into spaces",
+    ),
+    (
         "interface.tab_strip_behavior",
         "tab-strip-behavior",
         "Tab strip",
@@ -118,6 +125,11 @@ const NAMES: &[(&str, &str, &str)] = &[
         "interface.bend_under_glow",
         "bend-under-glow",
         "Bend the panes under the glow",
+    ),
+    (
+        "interface.aberration_under_glow",
+        "aberration-under-glow",
+        "Chromatic aberration under the glow",
     ),
     ("interface.animation", "animation-style", "Animation style"),
     (

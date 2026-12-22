@@ -1,12 +1,15 @@
 //! Backdrop warp, a rexia addition: a quad painted with the marker color below asks the
-//! renderer to redraw what's already been drawn under it, bent by a swell toward one edge.
+//! renderer to redraw what's already been drawn under it, bent by a swell toward one edge,
+//! with its colors split there as a lens splits them, or both.
 //! GPUI has no primitive for this, and adding one would mean patching its core too, so the
 //! request rides on an ordinary quad:
 //!
 //! - `border_color`: hue and saturation are the marker; lightness is the edge, a quarter per
 //!   edge in the order left, right, top, bottom; alpha is the swell's strength.
 //! - `corner_radii`: the top left is the swell's center along the quad, and the top right its
-//!   width, both in device pixels as GPUI scales them.
+//!   width; the bottom right is how far apart the swell splits red and blue at its strongest,
+//!   and the bottom left how far it pulls the content. All are in device pixels, as GPUI
+//!   scales them.
 //!
 //! The quad itself is never drawn. Where the frame can't be copied, nothing is.
 use bytemuck::{Pod, Zeroable};
@@ -37,6 +40,8 @@ pub(crate) struct Request {
     pub height: f32,
     pub center: f32,
     pub spread: f32,
+    pub split: f32,
+    pub pull: f32,
     pub strength: f32,
     pub edge: u32,
 }
@@ -55,6 +60,8 @@ impl Request {
             height: bounds.size.height.0,
             center: quad.corner_radii.top_left.0,
             spread: quad.corner_radii.top_right.0,
+            split: quad.corner_radii.bottom_right.0,
+            pull: quad.corner_radii.bottom_left.0,
             strength: color.a,
             edge: (color.l * 4.).round() as u32,
         })
@@ -79,7 +86,8 @@ struct Uniform {
     width: f32,
     strength: f32,
     edge: u32,
-    _pad: [u32; 2],
+    split: f32,
+    pull: f32,
 }
 
 /// The warp's pipeline and the copy of the frame it samples.
@@ -257,7 +265,8 @@ impl BackdropWarp {
             width: request.spread,
             strength: request.strength,
             edge: request.edge,
-            _pad: [0; 2],
+            split: request.split,
+            pull: request.pull,
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {

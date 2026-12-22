@@ -1,7 +1,8 @@
-//! The motion of program status marks: working dots that light in turn, and the hop of a
-//! mark waiting on the user. Every mark redraws the whole window, so one clock drives them
-//! all with as few frames as the motion needs: the dots step four times a cycle, a hop draws
-//! a handful of frames, and a frame the window draws anyway counts for both.
+//! The motion of program status marks: working dots that light in turn, the working donut on
+//! an icon's corner, and the hop of a mark waiting on the user. Every mark redraws the whole
+//! window, so one clock drives them all with as few frames as the motion needs: the dots step
+//! four times a cycle, the donut turns in steps, a hop draws a handful of frames, and a frame
+//! the window draws anyway counts for all.
 use super::Workspace;
 use gpui::{App, Context, Task};
 use std::{
@@ -15,6 +16,10 @@ use std::{
 const WORKING_DOTS_PERIOD: Duration = Duration::from_millis(1200);
 const BACKGROUND_DOTS_PERIOD: Duration = Duration::from_millis(2400);
 const DOT_STEPS: u32 = 4;
+/// How long the working donut rests at each step, and how many steps make a turn. In the
+/// background it takes fewer, longer ones.
+const ACTIVE_DONUT: (Duration, u32) = (Duration::from_millis(100), 12);
+const BACKGROUND_DONUT: (Duration, u32) = (Duration::from_millis(300), 8);
 /// How often a program waiting on the user hops.
 const ATTENTION_HOP_PERIOD: Duration = Duration::from_millis(2400);
 /// The part of each hop cycle the mark is off the ground.
@@ -31,6 +36,7 @@ const BACKGROUND_SHARE: Duration = Duration::from_millis(333);
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Drawn {
     dots: bool,
+    donut: bool,
     hop: bool,
 }
 
@@ -65,6 +71,18 @@ impl StatusMotion {
         });
         let middle = (step as f32 + 0.5) / DOT_STEPS as f32;
         Some(working_dot_opacity(index, middle))
+    }
+
+    /// How far through its turn the working donut is now, from 0 to 1; none while marks
+    /// stand still.
+    pub fn donut_turn(&self) -> Option<f32> {
+        let (_, steps) = donut(self.active);
+        let step = donut_step(self.elapsed?, self.active) % steps;
+        self.drawn.set(Drawn {
+            donut: true,
+            ..self.drawn.get()
+        });
+        Some(step as f32 / steps as f32)
     }
 
     /// How far a waiting mark is off the ground now, in pixels; none while marks stand still.
@@ -133,6 +151,18 @@ fn dot_step(elapsed: Duration, active: bool) -> u32 {
     (elapsed.as_nanos() / dot_length(active).as_nanos()) as u32
 }
 
+fn donut(active: bool) -> (Duration, u32) {
+    if active {
+        ACTIVE_DONUT
+    } else {
+        BACKGROUND_DONUT
+    }
+}
+
+fn donut_step(elapsed: Duration, active: bool) -> u32 {
+    (elapsed.as_nanos() / donut(active).0.as_nanos()) as u32
+}
+
 /// Whether a hop is in the air at `elapsed`.
 fn hopping(elapsed: Duration) -> bool {
     phase(elapsed, ATTENTION_HOP_PERIOD) < HOP
@@ -176,6 +206,7 @@ impl StatusClock {
     /// Whether marks drawn at `rendered` look different at `now`.
     fn needs_frame(drawn: Drawn, rendered: Duration, now: Duration, active: bool) -> bool {
         (drawn.dots && dot_step(now, active) != dot_step(rendered, active))
+            || (drawn.donut && donut_step(now, active) != donut_step(rendered, active))
             || (drawn.hop && (hopping(now) || hopping(rendered)))
     }
 
@@ -190,6 +221,10 @@ impl StatusClock {
                 BACKGROUND_SHARE
             };
             next = next.min(boundary - now + share);
+        }
+        if drawn.donut {
+            // Its steps are too short to put off for a shared frame without a stutter.
+            next = next.min(donut(active).0 * (donut_step(now, active) + 1) - now);
         }
         if drawn.hop {
             next = next.min(if hopping(now) {
@@ -287,10 +322,17 @@ mod tests {
 
     const DOTS: Drawn = Drawn {
         dots: true,
+        donut: false,
+        hop: false,
+    };
+    const DONUT: Drawn = Drawn {
+        dots: false,
+        donut: true,
         hop: false,
     };
     const HOPS: Drawn = Drawn {
         dots: false,
+        donut: false,
         hop: true,
     };
 
@@ -343,6 +385,25 @@ mod tests {
     }
 
     #[test]
+    fn the_donut_turns_a_step_at_a_time() {
+        let turn = |at, active| {
+            let motion = StatusMotion {
+                elapsed: Some(ms(at)),
+                active,
+                drawn: Rc::default(),
+            };
+            motion.donut_turn().unwrap()
+        };
+        assert_eq!([turn(0, true), turn(650, true)], [0., 0.5]);
+        assert_eq!(turn(1200, true), 0., "a turn takes 1.2 s");
+        assert_eq!(turn(650, false), 0.25);
+        assert!(!StatusClock::needs_frame(DONUT, ms(110), ms(190), true));
+        assert!(StatusClock::needs_frame(DONUT, ms(190), ms(210), true));
+        assert_eq!(StatusClock::next_tick(DONUT, ms(130), true), ms(70));
+        assert_eq!(StatusClock::next_tick(DONUT, ms(130), false), ms(170));
+    }
+
+    #[test]
     fn a_hop_draws_a_few_frames_then_sleeps_until_the_next() {
         assert!(StatusClock::needs_frame(HOPS, ms(50), ms(100), true));
         assert_eq!(
@@ -364,6 +425,7 @@ mod tests {
     fn still_marks_record_nothing() {
         let still = StatusMotion::still();
         assert_eq!(still.dot_opacity(0), None);
+        assert_eq!(still.donut_turn(), None);
         assert_eq!(still.hop(), None);
         assert_eq!(still.drawn.get(), Drawn::default());
     }

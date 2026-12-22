@@ -1,5 +1,6 @@
-//! Trackpad gestures: a sideways swipe shows or hides the sidebar, and spreading two
-//! fingers over a pane zooms it while pinching restores it.
+//! Trackpad gestures: a sideways swipe shows or hides the sidebar, or goes between its
+//! hosts' spaces when it's on the sidebar, and spreading two fingers over a pane zooms it
+//! while pinching restores it.
 use super::Workspace;
 use crate::settings::SidebarGesture;
 use gpui::{Context, PinchEvent, ScrollDelta, ScrollEvent, TouchPhase};
@@ -21,9 +22,16 @@ pub struct SwipeTracker {
     fired: bool,
 }
 
+/// The way a swipe moves what's under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Swipe {
+    Left,
+    Right,
+}
+
 impl SwipeTracker {
-    /// Feed a touchpad scroll; true the first time this swipe counts.
-    pub fn feed(&mut self, dx: f32, dy: f32, now: Instant) -> bool {
+    /// Start over if the last swipe has ended.
+    fn touch(&mut self, now: Instant) {
         if self
             .last
             .is_none_or(|last| now.duration_since(last) > SWIPE_GAP)
@@ -31,13 +39,28 @@ impl SwipeTracker {
             *self = Self::default();
         }
         self.last = Some(now);
+    }
+
+    /// The swipe under way is doing something else, so it won't count.
+    pub fn ignore(&mut self, now: Instant) {
+        self.touch(now);
+        self.fired = true;
+    }
+
+    /// Feed a touchpad scroll; which way the swipe goes, the first time it counts.
+    pub fn feed(&mut self, dx: f32, dy: f32, now: Instant) -> Option<Swipe> {
+        self.touch(now);
         self.dx += dx;
         self.dy += dy;
         if self.fired || self.dx.abs() < SWIPE_DISTANCE || self.dx.abs() < 2. * self.dy.abs() {
-            return false;
+            return None;
         }
         self.fired = true;
-        true
+        Some(if self.dx < 0. {
+            Swipe::Left
+        } else {
+            Swipe::Right
+        })
     }
 }
 
@@ -108,6 +131,7 @@ impl Workspace {
         if self
             .swipe
             .feed(f32::from(delta.x), f32::from(delta.y), Instant::now())
+            .is_some()
         {
             self.swipes += 1;
             self.toggle_sidebar(cx);
@@ -152,13 +176,21 @@ mod tests {
         let start = Instant::now();
         let mut swipe = SwipeTracker::default();
         let at = |ms| start + Duration::from_millis(ms);
-        assert!(!swipe.feed(40., 5., at(0)));
-        assert!(swipe.feed(60., 5., at(10)), "100 px sideways counts");
-        assert!(!swipe.feed(60., 0., at(20)), "only once per swipe");
+        assert_eq!(swipe.feed(40., 5., at(0)), None);
+        assert_eq!(
+            swipe.feed(60., 5., at(10)),
+            Some(Swipe::Right),
+            "100 px sideways counts"
+        );
+        assert_eq!(swipe.feed(60., 0., at(20)), None, "only once per swipe");
         // After a pause, a new swipe; a mostly vertical one doesn't count.
-        assert!(!swipe.feed(100., 80., at(400)));
-        assert!(!swipe.feed(0., 0., at(410)));
-        assert!(swipe.feed(-120., 0., at(800)), "either direction");
+        assert_eq!(swipe.feed(100., 80., at(400)), None);
+        assert_eq!(swipe.feed(0., 0., at(410)), None);
+        assert_eq!(swipe.feed(-120., 0., at(800)), Some(Swipe::Left));
+        // One that scrolled something first doesn't count, however far it goes.
+        swipe.ignore(at(1200));
+        assert_eq!(swipe.feed(-200., 0., at(1210)), None);
+        assert_eq!(swipe.feed(-200., 0., at(1600)), Some(Swipe::Left));
     }
 
     #[test]

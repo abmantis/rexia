@@ -216,13 +216,27 @@ fn the_sidebar_lies_along_any_edge_and_shows_three_ways() {
     // The swell's tail reaches about 330 px either side of the pointer at this strength.
     let away = differing(&bent, &flat, (0., 745., 80., 45.));
     let elsewhere = differing(&bent, &flat, (600., 300., 200., 200.));
+    // The colors split without the bend as well as with it, and only under the swell.
+    settings(&mut h, |s| s.interface.aberration_under_glow = false);
+    frames(&mut h, 100);
+    let plain = h.screenshot("sidebar-glow-plain");
+    let split = differing(&flat, &plain, (0., 340., 80., 120.));
+    let split_away = differing(&flat, &plain, (0., 745., 80., 45.))
+        + differing(&flat, &plain, (80., 0., WIDTH - 80., HEIGHT));
+    println!("aberration: {split} pixels differ under the swell, {split_away} away from it");
+    assert!(split > 200, "colors split under the swell");
+    assert_eq!(split_away, 0, "and nowhere else");
+    settings(&mut h, |s| s.interface.bend_under_glow = true);
+    frames(&mut h, 100);
+    h.screenshot("sidebar-glow-bent-only");
+    settings(&mut h, |s| s.interface.aberration_under_glow = true);
     println!(
         "bend: {under} pixels differ under the swell, {away} away from it, {elsewhere} elsewhere"
     );
     assert!(under > 200, "the panes bend under the swell");
     assert_eq!(away, 0, "and nowhere else");
     // Down the edge, the light changes from one row to the next without steps.
-    let image = image::open(&flat).unwrap().to_rgba8();
+    let image = image::open(&plain).unwrap().to_rgba8();
     let light: Vec<i32> = (500..1100)
         .map(|y| {
             image.get_pixel(1, y).0[..3]
@@ -235,7 +249,6 @@ fn the_sidebar_lies_along_any_edge_and_shows_three_ways() {
     let step = light.windows(2).map(|w| (w[1] - w[0]).abs()).max().unwrap();
     println!("glow: {brightest} levels brighter at the swell, {step} at most between rows");
     assert!(brightest > 60 && step <= 5);
-    settings(&mut h, |s| s.interface.bend_under_glow = true);
     // Sliding along the edge, the swell trails the pointer, stretched out behind it.
     for y in [440., 480., 520., 560.] {
         pointer(&mut h, 60., y);

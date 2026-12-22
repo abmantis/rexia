@@ -39,8 +39,7 @@ impl Workspace {
             } else if filtering {
                 self.render_filter_results(theme, cx)
             } else {
-                self.sidebar_tree(model, window, theme, cx)
-                    .into_any_element()
+                self.slide_space(self.sidebar_tree(model, window, theme, cx), cx)
             };
             return div()
                 .flex()
@@ -73,7 +72,7 @@ impl Workspace {
                     if filtering {
                         d.child(self.render_filter_results(theme, cx))
                     } else {
-                        d.child(self.sidebar_tree(model, window, theme, cx))
+                        d.child(self.slide_space(self.sidebar_tree(model, window, theme, cx), cx))
                     }
                 });
             let content = div().child(sessions).when(combined, |d| {
@@ -93,7 +92,7 @@ impl Workspace {
     }
 
     /// The hosts with their sessions, and each expanded session's tabs: down the sidebar,
-    /// or across it along the top or bottom.
+    /// or across it along the top or bottom. With a space for each host, the active one alone.
     fn sidebar_tree(
         &self,
         visible: &HostModel,
@@ -103,6 +102,7 @@ impl Workspace {
     ) -> Div {
         let horizontal = self.sidebar_horizontal();
         let tabs_above = self.tabs_above();
+        let spaces = self.host_spaces();
         let motion = self.status_motion(cx);
         let hover = self.dragging().is_none();
         let (session_text, tab_text, tab_height) =
@@ -111,6 +111,9 @@ impl Workspace {
         let mut list = sidebar_list(horizontal, if horizontal { 12. } else { 14. });
         let mut any_host = false;
         for (index, host) in self.hosts.iter().enumerate() {
+            if spaces && index != self.active {
+                continue;
+            }
             let host_id = &host.config.id;
             let snapshot;
             let model = if index == self.active {
@@ -119,11 +122,11 @@ impl Workspace {
                 snapshot = host.handle.snapshot();
                 &snapshot
             };
-            if !self.show_sidebar_host(host_id, &model.connection) {
+            if !self.host_in_sidebar(index, &model.connection) {
                 continue;
             }
             any_host = true;
-            let collapsed = self.state.sidebar.collapsed_hosts.contains(host_id);
+            let collapsed = !spaces && self.state.sidebar.collapsed_hosts.contains(host_id);
             let active_host = index == self.active;
             let host_surface = theme.sidebar;
             let status = match &model.connection {
@@ -145,13 +148,16 @@ impl Workspace {
                         .pr(px(4.))
                         .when(horizontal, |d| d.flex_none().max_w(px(200.)))
                         .rounded(theme.radius())
-                        .cursor_pointer()
-                        .when(hover, |d| d.hover(|d| d.bg(theme.overlay(SIDEBAR_HOVER))))
                         .child(self.track_bounds(format!("host-disclosure:{host_id}"), cx))
-                        .on_click(cx.listener({
+                        // A host alone in its space doesn't fold.
+                        .when(!spaces, |d| {
                             let host_id = host_id.clone();
-                            move |ws, _, _, cx| ws.toggle_host_collapsed(&host_id, cx)
-                        }))
+                            d.cursor_pointer()
+                                .when(hover, |d| d.hover(|d| d.bg(theme.overlay(SIDEBAR_HOVER))))
+                                .on_click(cx.listener(move |ws, _, _, cx| {
+                                    ws.toggle_host_collapsed(&host_id, cx)
+                                }))
+                        })
                         .child(
                             div()
                                 .flex()

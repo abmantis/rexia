@@ -18,6 +18,7 @@ pub mod gestures;
 mod header_reveal;
 mod highlight;
 mod host_icons;
+mod host_spaces;
 pub mod hover_card;
 mod layer_resize;
 pub mod links;
@@ -257,6 +258,8 @@ pub struct Workspace {
     reveal: reveal::Reveal,
     highlight: highlight::Track,
     swipe: gestures::SwipeTracker,
+    space_slide: Option<host_spaces::SpaceSlide>,
+    spaces_scroll: gpui::ScrollHandle,
     /// Each tab's tiled panes as autobalance last saw them, and the dividers people placed.
     tiled_seen: HashMap<String, Vec<String>>,
     pinned_splits: HashSet<String>,
@@ -540,6 +543,8 @@ impl Workspace {
             reveal: Default::default(),
             highlight: Default::default(),
             swipe: Default::default(),
+            space_slide: None,
+            spaces_scroll: Default::default(),
             tiled_seen: HashMap::new(),
             pinned_splits: HashSet::new(),
             uploads: Vec::new(),
@@ -1019,7 +1024,8 @@ impl Workspace {
             .handle
             .send(HostCommand::Visible(false));
         self.new_window_session = None;
-        self.active = host;
+        let previous = std::mem::replace(&mut self.active, host);
+        self.enter_space(previous);
         self.panes.clear();
         self.focused = None;
         self.hover_asked = None;

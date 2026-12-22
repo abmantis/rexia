@@ -1486,6 +1486,15 @@ impl Workspace {
                             cx,
                         ));
                     }
+                    rows.push(self.toggle_row(
+                        "host-spaces",
+                        "Separate hosts into spaces",
+                        "The sidebar shows one host at a time. Switch with the host icons, or swipe sideways on the sidebar.",
+                        |s| s.interface.host_spaces,
+                        |s, v| s.interface.host_spaces = v,
+                        theme,
+                        cx,
+                    ));
                     // Down a side, tabs can sit under their sessions or above the panes.
                     if !i.sidebar_edge.horizontal() {
                         rows.push(self.choice_row(
@@ -1570,6 +1579,15 @@ impl Workspace {
                                 "",
                                 |s| s.interface.bend_under_glow,
                                 |s, v| s.interface.bend_under_glow = v,
+                                theme,
+                                cx,
+                            ),
+                            self.toggle_row(
+                                "aberration-under-glow",
+                                "Chromatic aberration under the glow",
+                                "",
+                                |s| s.interface.aberration_under_glow,
+                                |s, v| s.interface.aberration_under_glow = v,
                                 theme,
                                 cx,
                             ),
@@ -2479,7 +2497,7 @@ impl Workspace {
             self.choice_row(
                 "activity-dot-position",
                 "Activity dot position",
-                "Working dots always appear on the right.",
+                "The working indicator always stays on the tab icon.",
                 &[
                     (ActivityDotPosition::OnIcon, "On icon"),
                     (ActivityDotPosition::Right, "Right"),

@@ -1,7 +1,12 @@
 //! When the sidebar shows, along whichever edge it lies: always, beside the panes; when the
 //! pointer comes near that edge, floating over the panes, with a glow on the edge that swells
 //! toward the pointer as it approaches; or only after Reveal Sidebar.
-use super::{Workspace, edge_glow::EdgeGlow, header_reveal::HeaderReveal, motion};
+use super::{
+    Workspace,
+    edge_glow::{Distortion, EdgeGlow},
+    header_reveal::HeaderReveal,
+    motion,
+};
 use crate::{
     settings::{PaneStyle, SidebarBehavior, SidebarEdge},
     ui::{components::soft_shadow, theme::Theme},
@@ -469,8 +474,8 @@ impl Workspace {
             return None;
         }
         let edge = self.settings.interface.sidebar_edge;
-        let bend = self.settings.interface.bend_under_glow;
-        Some(self.reveal.edge_glow.render(edge, bend, theme))
+        let distortion = Distortion::of(&self.settings.interface);
+        Some(self.reveal.edge_glow.render(edge, distortion, theme))
     }
 
     /// `client.tab_style.toggle`: the sidebar moves from a side to the top or bottom, or
