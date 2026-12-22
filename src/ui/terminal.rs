@@ -2965,6 +2965,11 @@ mod tests {
 
     #[test]
     fn row_band_paints_updated_character_on_the_same_frame() {
+        // Drawing needs a GPU, which build sandboxes such as Nix's don't have.
+        if let Err(error) = gpui_platform::current_headless_renderer() {
+            eprintln!("skipped: {error:#}");
+            return;
+        }
         let mut app = gpui::HeadlessAppContext::with_platform(
             Arc::new(gpui_wgpu::CosmicTextSystem::new("DM Sans")),
             Arc::new(crate::ui::icons::Assets),
