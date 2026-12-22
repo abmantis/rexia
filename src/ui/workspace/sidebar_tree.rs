@@ -44,7 +44,7 @@ impl Workspace {
                     div()
                         .flex_none()
                         .when(filter, |d| d.w(px(248.)))
-                        .child(self.render_sessions_header(theme, cx)),
+                        .child(self.render_sessions_header(window, theme, cx)),
                 )
                 .child(self.sidebar_scroll(
                     "sidebar-sessions",
@@ -58,7 +58,7 @@ impl Workspace {
         let content = div()
             .gap(px(6.))
             .child(self.track_bounds("sidebar-list".into(), cx))
-            .child(self.render_sessions_header(theme, cx))
+            .child(self.render_sessions_header(window, theme, cx))
             .children(views);
         div()
             .flex()

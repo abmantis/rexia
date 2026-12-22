@@ -10,7 +10,7 @@ use crate::{
         host::{HostCommand, TRANSFER_WINDOW_REVISION, shell_layout_for},
         view,
     },
-    settings::MinimizedCorner,
+    settings::{MinimizedCorner, SidebarView},
     ui::{theme::Theme, titles},
 };
 use gpui::{
@@ -53,6 +53,8 @@ pub(super) enum SidebarList {
     Tabs(usize, String),
     /// The chips of a tab's minimized windows, which aren't in the sidebar but move alike.
     Minimized(String),
+    /// The rows of the menu of the sidebar's views.
+    Views,
 }
 
 pub(super) struct SessionPreviewRows<'a> {
@@ -163,6 +165,8 @@ pub enum Grab {
     SidebarTab(usize, String, String),
     /// A minimized window's chip: its tab and layer.
     Minimized(String, String),
+    /// One of the sidebar's views, in their menu.
+    View(SidebarView),
 }
 
 impl Grab {
@@ -173,6 +177,7 @@ impl Grab {
                 Some((SidebarList::Tabs(*host, session.clone()), id))
             }
             Self::Minimized(tab, layer) => Some((SidebarList::Minimized(tab.clone()), layer)),
+            Self::View(view) => Some((SidebarList::Views, view.title())),
             Self::Pane(_) => None,
         }
     }
@@ -218,6 +223,8 @@ pub enum Landing {
     SessionBefore(Option<String>),
     /// The minimized window's chip goes just before this one, or last.
     ChipBefore(Option<String>),
+    /// The sidebar's view goes just before this one, or last.
+    ViewBefore(Option<String>),
     /// The chips of minimized windows all move to this corner.
     Corner(MinimizedCorner),
 }
@@ -226,9 +233,10 @@ impl Landing {
     /// For a row moving within its own list, the row it goes before, or `None` for last.
     fn within_list(&self) -> Option<&Option<String>> {
         match self {
-            Self::SessionBefore(before) | Self::TabBefore(before) | Self::ChipBefore(before) => {
-                Some(before)
-            }
+            Self::SessionBefore(before)
+            | Self::TabBefore(before)
+            | Self::ChipBefore(before)
+            | Self::ViewBefore(before) => Some(before),
             _ => None,
         }
     }
@@ -311,6 +319,7 @@ impl Workspace {
             SidebarList::Sessions(_) => self.sidebar_horizontal(),
             SidebarList::Tabs(..) => self.sidebar_horizontal() || self.tabs_above(),
             SidebarList::Minimized(_) => true,
+            SidebarList::Views => false,
         }
     }
 
@@ -390,6 +399,10 @@ impl Workspace {
                 })
                 .unwrap_or_default(),
             SidebarList::Minimized(tab) => self.minimized_order(tab),
+            SidebarList::Views => {
+                let views = self.settings.interface.sidebar_views().into_iter();
+                views.map(|entry| entry.view.title().to_owned()).collect()
+            }
         }
     }
 
@@ -401,6 +414,7 @@ impl Workspace {
                     SidebarList::Sessions(host) => format!("session-group:{host}:{id}"),
                     SidebarList::Tabs(..) => format!("side-tab:{id}"),
                     SidebarList::Minimized(_) => format!("minimized:{id}"),
+                    SidebarList::Views => format!("sidebar-views:{id}"),
                 };
                 let bounds = self.element_bounds(&key)?;
                 Some((id, bounds))
@@ -505,6 +519,7 @@ impl Workspace {
             SidebarList::Sessions(_) => Landing::SessionBefore(before),
             SidebarList::Tabs(..) => Landing::TabBefore(before),
             SidebarList::Minimized(_) => Landing::ChipBefore(before),
+            SidebarList::Views => Landing::ViewBefore(before),
         })
     }
 
@@ -722,7 +737,7 @@ impl Workspace {
         };
         match grab {
             // Handled above, among their own rows.
-            Grab::Session(..) | Grab::SidebarTab(..) | Grab::Minimized(..) => None,
+            Grab::Session(..) | Grab::SidebarTab(..) | Grab::Minimized(..) | Grab::View(_) => None,
             Grab::Pane(block) => {
                 if over_strip {
                     let model = self.model();
@@ -828,10 +843,14 @@ impl Workspace {
                 self.update_settings(|s| s.interface.minimized_corner = corner, cx);
             }
             (
-                grab @ (Grab::Session(..) | Grab::SidebarTab(..) | Grab::Minimized(..)),
+                grab @ (Grab::Session(..)
+                | Grab::SidebarTab(..)
+                | Grab::Minimized(..)
+                | Grab::View(_)),
                 Landing::SessionBefore(before)
                 | Landing::TabBefore(before)
-                | Landing::ChipBefore(before),
+                | Landing::ChipBefore(before)
+                | Landing::ViewBefore(before),
             ) => {
                 if let Some(preview) = &mut self.session_preview
                     && !preview
@@ -852,6 +871,12 @@ impl Workspace {
                         }
                         Grab::Minimized(tab, layer) => {
                             self.place_minimized(&session, &tab, &layer, before)
+                        }
+                        Grab::View(view) => {
+                            let interface = |s: &mut crate::settings::Settings| {
+                                s.interface.move_view_before(view, before.as_deref())
+                            };
+                            self.update_settings(interface, cx)
                         }
                         _ => unreachable!(),
                     }
@@ -1077,7 +1102,7 @@ impl Workspace {
             }
             if matches!(
                 self.sidebar_landing(&list, id, moving.at),
-                Some(Landing::SessionBefore(_) | Landing::TabBefore(_))
+                Some(Landing::SessionBefore(_) | Landing::TabBefore(_) | Landing::ViewBefore(_))
             ) && self.sidebar_drift(moving) < px(1.)
             {
                 return None;
@@ -1098,7 +1123,9 @@ impl Workspace {
         let model = self.model();
         let view = model.view()?;
         let title = match &moving.grab {
-            Grab::Session(..) | Grab::SidebarTab(..) | Grab::Minimized(..) => String::new(),
+            Grab::Session(..) | Grab::SidebarTab(..) | Grab::Minimized(..) | Grab::View(_) => {
+                String::new()
+            }
             Grab::Pane(block) => view
                 .window_of(block)
                 .and_then(|w| w.block(block))
@@ -1158,6 +1185,7 @@ impl Workspace {
             Some(
                 Landing::SessionBefore(_)
                 | Landing::ChipBefore(_)
+                | Landing::ViewBefore(_)
                 | Landing::Corner(_)
                 | Landing::IntoWorkspace(_)
                 | Landing::TransferTab { .. },
@@ -1220,6 +1248,7 @@ impl Workspace {
                 let model = self.hosts.get(*host)?.handle.snapshot();
                 titles::tab_title(model.views.get(session)?.window(id)?, &model)
             }
+            SidebarList::Views => id.to_owned(),
             SidebarList::Minimized(_) => return None,
         };
         let chip = div()

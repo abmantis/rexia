@@ -12,6 +12,7 @@ use super::{
     overlay::{Confirm, ListKind, RenameTarget},
     preferences,
     sidebar::sidebar_list,
+    sidebar_views::view_title,
     tab_icons,
 };
 use crate::{
@@ -1026,38 +1027,50 @@ impl Workspace {
     }
 
     /// The sidebar's Workspaces view: each by name, with its panes' icons and their most
-    /// urgent status. A filter leaves those it matches.
+    /// urgent status. A filter leaves those it matches. Without a title to hold its button,
+    /// New Workspace is a row at the end.
     pub(super) fn render_workspaces_view(
         &self,
         filter: Option<&str>,
+        titled: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let horizontal = self.sidebar_horizontal();
-        let add = small_icon_button(
-            "workspace-new",
-            "plus",
-            theme.text_muted,
-            theme,
-            cx.listener(|ws, _, _, cx| {
-                ws.new_workspace(None, cx);
-            }),
-        )
-        .relative()
-        .child(self.track_bounds("workspace-new".into(), cx))
-        .tooltip(self.tip("client.workspace.new", None));
-        let heading = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(4.))
-            .px(px(6.))
-            .child(
-                div()
-                    .when(!horizontal, |d| d.flex_1())
-                    .child(title("Workspaces", theme)),
-            )
-            .child(add);
+        let create = cx.listener(|ws, _, _, cx| {
+            ws.new_workspace(None, cx);
+        });
+        let bounds = self.track_bounds("workspace-new".into(), cx);
+        let (heading, new_row) = if titled {
+            let add = small_icon_button("workspace-new", "plus", theme.text_muted, theme, create)
+                .relative()
+                .child(bounds)
+                .tooltip(self.tip("client.workspace.new", None));
+            let view = SidebarView::Workspaces;
+            let heading = view_title(view, Some(add.into_any_element()), horizontal, theme);
+            (Some(heading), None)
+        } else {
+            let (_, text, height) = self.settings.interface.sidebar_text_size.metrics();
+            let row = div()
+                .id("workspace-new")
+                .relative()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .px(px(8.))
+                .h(px(height))
+                .rounded(theme.radius())
+                .cursor_pointer()
+                .hover(|d| d.bg(theme.overlay(SIDEBAR_HOVER)))
+                .text_size(px(text))
+                .text_color(theme.text_muted)
+                .child(icon("plus").size(px(14.)).text_color(theme.text_muted))
+                .child("New Workspace")
+                .child(bounds)
+                .on_click(create);
+            (None, Some(row))
+        };
         let model = self.workspaces.entry.handle.snapshot();
         let rows: Vec<_> = self
             .state
@@ -1070,8 +1083,9 @@ impl Workspace {
             .relative()
             .flex_none()
             .child(self.track_bounds("workspaces-view".into(), cx))
-            .child(heading)
+            .children(heading)
             .children(rows)
+            .children(new_row)
     }
 
     fn workspace_row(

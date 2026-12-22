@@ -175,6 +175,28 @@ fn background_attention_notifies_badges_and_clicks_through() {
     h.pump();
     assert!(h.workspace(|ws| ws.element_bounds("activity-view").is_none()));
 
+    // Once it reports idle, a program leaves Activity.
+    h.run("client.sidebar.activity.toggle", json!({}));
+    let row = format!("activity:0:{background}:");
+    h.wait_ui("its row", |ws| ws.element_bounds(&row));
+    let idle = {
+        let mut model = h.host.model.lock().unwrap();
+        let state = model.blocks.get_mut(&background).unwrap();
+        let blocked = state.records.clone();
+        for record in state.records.values_mut() {
+            record.state = rexia::rex::activity::ProgramState::Idle;
+        }
+        blocked
+    };
+    h.wait_ui("no row for it", |ws| {
+        ws.element_bounds(&row).is_none().then_some(())
+    });
+    h.screenshot("notify-activity-idle");
+    let mut model = h.host.model.lock().unwrap();
+    model.blocks.get_mut(&background).unwrap().records = idle;
+    drop(model);
+    h.run("client.sidebar.activity.toggle", json!({}));
+
     // Clicking the notification shows its tab, which counts as seeing it.
     desktop.click(note.id);
     h.wait("the agent tab to show", |m| {

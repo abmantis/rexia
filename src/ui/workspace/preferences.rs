@@ -2477,15 +2477,6 @@ impl Workspace {
                 cx,
             ),
             self.toggle_row(
-                "include-idle",
-                "Include idle processes in activity",
-                "",
-                |s| s.notifications.include_idle,
-                |s, v| s.notifications.include_idle = v,
-                theme,
-                cx,
-            ),
-            self.toggle_row(
                 "badge",
                 "Badge launcher icon",
                 "In docks that support it.",

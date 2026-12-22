@@ -320,8 +320,6 @@ pub struct Workspace {
     loaded_sessions: HashSet<(String, String)>,
     host_filter_open: bool,
     views_menu_open: bool,
-    /// The view being dragged in that menu, and whether it has moved.
-    view_drag: Option<(SidebarView, bool)>,
     /// The Settings choice whose menu is open, by its row's ID.
     settings_choice: Option<&'static str>,
     /// The Settings slider being dragged.
@@ -592,7 +590,6 @@ impl Workspace {
             loaded_sessions: HashSet::new(),
             host_filter_open: false,
             views_menu_open: false,
-            view_drag: None,
             settings_choice: None,
             slider_drag: None,
             host_drag: None,

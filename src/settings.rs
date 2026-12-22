@@ -691,12 +691,15 @@ impl InterfaceSettings {
         }
     }
 
-    /// Move `view` to `place` among the views, hidden ones included.
-    pub fn move_view(&mut self, view: SidebarView, place: usize) {
+    /// Move `view` just before the view titled `before`, hidden ones included, or last.
+    pub fn move_view_before(&mut self, view: SidebarView, before: Option<&str>) {
         let mut views = self.sidebar_views();
         if let Some(from) = views.iter().position(|entry| entry.view == view) {
             let entry = views.remove(from);
-            views.insert(place.min(views.len()), entry);
+            let to = views
+                .iter()
+                .position(|entry| Some(entry.view.title()) == before);
+            views.insert(to.unwrap_or(views.len()), entry);
         }
         self.sidebar_views = views;
     }
@@ -857,8 +860,6 @@ pub struct NotificationSettings {
     pub notice_position: NoticePosition,
     /// Show working dots and attention badges on tabs.
     pub activity_in_tabs: bool,
-    /// Keep tabs whose programs report idle in the activity list.
-    pub include_idle: bool,
     /// Desktop notifications for program status while the pane isn't in view.
     pub system_notifications: bool,
     /// The count of unseen attention on rexia's launcher icon.
@@ -884,7 +885,6 @@ impl Default for NotificationSettings {
     fn default() -> Self {
         Self {
             activity_in_tabs: true,
-            include_idle: false,
             system_notifications: true,
             badge: true,
             sounds: false,
@@ -916,7 +916,7 @@ impl NotificationSettings {
             ProgramState::Error => self.error,
             ProgramState::Done => self.done,
             ProgramState::Idle => StateActivity {
-                tabs: self.include_idle,
+                tabs: false,
                 notify: false,
                 sound: false,
             },
@@ -1265,7 +1265,7 @@ mod tests {
         interface.show_view(SidebarView::Workspaces, false);
         assert_eq!(shown(&interface), [SidebarView::Sessions]);
         interface.show_view(SidebarView::Activity, true);
-        interface.move_view(SidebarView::Activity, 0);
+        interface.move_view_before(SidebarView::Activity, Some("Workspaces"));
         assert_eq!(
             shown(&interface),
             [SidebarView::Activity, SidebarView::Sessions]
@@ -1308,7 +1308,7 @@ mod tests {
         let path = dir.path().join("settings.toml");
         std::fs::write(
             &path,
-            "[notifications]\neach_process = false\n[interface]\nactivity_by_priority = false\n",
+            "[notifications]\neach_process = false\ninclude_idle = true\n[interface]\nactivity_by_priority = false\n",
         )
         .unwrap();
         let settings = Settings::load(&path).unwrap();
@@ -1316,6 +1316,7 @@ mod tests {
         settings.save(&path).unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(!saved.contains("each_process"));
+        assert!(!saved.contains("include_idle"));
         assert!(!saved.contains("activity_by_priority"));
 
         let mut state = State::default();

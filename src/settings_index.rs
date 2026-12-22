@@ -68,7 +68,7 @@ pub fn group(path: &str) -> &'static str {
             "advanced"
         }
     } else if path.starts_with("notifications.") {
-        if path.matches('.').count() > 1 || matches!(field, "activity_in_tabs" | "include_idle") {
+        if path.matches('.').count() > 1 || field == "activity_in_tabs" {
             "program-activity"
         } else if field == "notice_position" {
             "in-app-notifications"
@@ -364,11 +364,6 @@ const NAMES: &[(&str, &str, &str)] = &[
         "notifications.activity_in_tabs",
         "activity-tabs",
         "Show activity in tabs",
-    ),
-    (
-        "notifications.include_idle",
-        "include-idle",
-        "Include idle processes in activity",
     ),
     (
         "notifications.system_notifications",

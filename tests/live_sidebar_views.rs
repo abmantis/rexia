@@ -5,9 +5,13 @@ mod common;
 use common::{Harness, Sessions, focused_text};
 use gpui::{
     Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput,
-    Point,
+    Point, point, px,
 };
-use rexia::settings::{SidebarEdge, SidebarView};
+use rexia::{
+    settings::{SidebarEdge, SidebarView},
+    ui::workspace::dragging::Landing,
+};
+use std::time::Duration;
 
 fn center(h: &mut Harness, key: &str) -> Point<Pixels> {
     h.wait_ui(key, |ws| ws.element_bounds(key)).center()
@@ -39,16 +43,20 @@ fn click(h: &mut Harness, key: &str) {
     release(h, at);
 }
 
-fn drag(h: &mut Harness, from: &str, to: &str) {
-    let (from, to) = (center(h, from), center(h, to));
-    press(h, from);
+fn move_to(h: &mut Harness, at: Point<Pixels>) {
     h.input(PlatformInput::MouseMove(MouseMoveEvent {
-        position: to,
+        position: at,
         pressed_button: Some(MouseButton::Left),
         modifiers: Modifiers::default(),
     }));
     h.pump();
-    release(h, to);
+}
+
+/// Let a dropped row settle into its place.
+fn settle(h: &mut Harness) {
+    std::thread::sleep(Duration::from_millis(400));
+    h.pump();
+    h.pump();
 }
 
 fn shown(h: &mut Harness) -> Vec<SidebarView> {
@@ -80,26 +88,85 @@ fn the_header_menu_shows_hides_and_reorders_views() {
     let (sessions_at, activity_at) = (top(&mut h, "sessions-view"), top(&mut h, "activity-view"));
     assert!(sessions_at.y < activity_at.y);
 
-    // Dragged above Sessions, it's drawn first; its arrow puts it back.
-    drag(&mut h, "sidebar-views:Activity", "sidebar-views:Sessions");
+    // Dragged up past Sessions, it follows the pointer and Sessions makes room, as rows in
+    // the sidebar do; nothing changes until it's dropped.
+    let before = shown(&mut h);
+    let from = center(&mut h, "sidebar-views:Activity");
+    let to = center(&mut h, "sidebar-views:Sessions") - point(px(0.), px(8.));
+    press(&mut h, from);
+    move_to(&mut h, from - point(px(0.), px(6.)));
+    move_to(&mut h, to);
+    std::thread::sleep(Duration::from_millis(400));
+    h.pump();
+    h.pump();
+    assert_eq!(
+        h.workspace(|ws| ws.drag_landing()),
+        Some(Landing::ViewBefore(Some("Sessions".into())))
+    );
+    let held = center(&mut h, "sidebar-views:Activity");
+    assert!((held.y - to.y).abs() < px(2.), "{held:?} follows {to:?}");
+    let aside = center(&mut h, "sidebar-views:Sessions");
+    assert!((aside.y - from.y).abs() < px(2.), "{aside:?} makes room");
+    assert_eq!(shown(&mut h), before);
+    h.screenshot("sidebar-views-drag");
+    release(&mut h, to);
+    settle(&mut h);
     let order = shown(&mut h);
-    let activity = order.iter().position(|v| *v == SidebarView::Activity);
-    let sessions_place = order.iter().position(|v| *v == SidebarView::Sessions);
+    let place = |view| order.iter().position(|v| *v == view);
     assert!(
-        activity < sessions_place,
+        place(SidebarView::Activity).unwrap() < place(SidebarView::Sessions).unwrap(),
         "{order:?}: a drag moves, not toggles"
     );
     let (sessions_at, activity_at) = (top(&mut h, "sessions-view"), top(&mut h, "activity-view"));
     assert!(activity_at.y < sessions_at.y);
-    click(&mut h, "sidebar-views:chevron-down:Activity");
+
+    // Escape puts a dragged one back.
+    let from = center(&mut h, "sidebar-views:Activity");
+    let to = center(&mut h, "sidebar-views:Sessions") + point(px(0.), px(8.));
+    press(&mut h, from);
+    move_to(&mut h, to);
+    h.press("escape");
+    release(&mut h, to);
+    settle(&mut h);
+    assert_eq!(shown(&mut h), order);
+
+    // And back down.
+    press(&mut h, from);
+    move_to(&mut h, to);
+    release(&mut h, to);
+    settle(&mut h);
     let order = shown(&mut h);
     assert_eq!(order.last(), Some(&SidebarView::Activity), "{order:?}");
 
+    // Several views have titles; one alone doesn't.
+    assert!(drawn(&mut h, "sessions-title"));
+    click(&mut h, "sidebar-views:Activity");
+    click(&mut h, "sidebar-views:Workspaces");
+    h.pump();
+    assert_eq!(shown(&mut h), [SidebarView::Sessions]);
+    assert!(!drawn(&mut h, "sessions-title"));
+    h.screenshot("sidebar-one-view");
+    click(&mut h, "sidebar-views:Activity");
+    click(&mut h, "sidebar-views:Workspaces");
+    h.pump();
+    assert!(drawn(&mut h, "sessions-title"));
+
     // Hidden, Sessions isn't drawn, and it comes back where it was.
     click(&mut h, "sidebar-views:Sessions");
+    h.pump();
     assert!(!drawn(&mut h, "sessions-view") && drawn(&mut h, "activity-view"));
     click(&mut h, "sidebar-views:Sessions");
     assert_eq!(shown(&mut h), order);
+
+    // Workspaces alone keeps a way to make one.
+    click(&mut h, "sidebar-views:Sessions");
+    click(&mut h, "sidebar-views:Activity");
+    h.pump();
+    assert_eq!(shown(&mut h), [SidebarView::Workspaces]);
+    assert!(drawn(&mut h, "workspace-new"));
+    h.screenshot("sidebar-workspaces-alone");
+    click(&mut h, "sidebar-views:Sessions");
+    click(&mut h, "sidebar-views:Activity");
 
     // Along the top, the views run across.
     let window = h.window;

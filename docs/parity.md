@@ -96,7 +96,7 @@ still need an account-owned test. The automated checks use an isolated Rex serve
 
 | Mac section | Rexia |
 | --- | --- |
-| Notifications › Program Activity | Activity in tabs, idle processes, desktop notifications, launcher badge (Unity LauncherEntry), sounds with volume, and per-state tabs/notify/sound switches. Activity always lists each report separately. |
+| Notifications › Program Activity | Activity in tabs, desktop notifications, launcher badge (Unity LauncherEntry), sounds with volume, and per-state tabs/notify/sound switches. Activity always lists each report separately, and leaves out idle programs. |
 | Notifications › System Notifications | Terminal notifications (OSC 9 and 777). Tailscale sign-in, device approval and failures, each with its switch: a desktop notification when built-in Tailscale comes to need a sign-in (clicking opens the sign-in link) or an admin's approval, taken back once it moves on, and a critical one when it stops or reports a new error. |
 | Notifications › In-App Notifications | Notification position: click a spot in a picture of the window to float notices at the top or bottom, left, center or right. |
 | Interface › Panes, Active Pane, Splits & Focus | Pane style, pane headers (always; on hover, floating over the top of the pane on the floating sidebar's surface and blur while the pointer is within the Reveal distance of the pane's top or on the header, and staying while you type; or hidden until Reveal Pane Header, which floats the focused pane's the same way), active pane highlight with its color (accent, terminal text, or one of the 16 terminal colors), opacity and animation (fade in, move from the previous pane, or instant), fade inactive panes, fade panes for inactive windows, focus follows mouse. Autobalance splits (on by default): when a pane opens or closes in the tab on screen, its splits even out; a divider you drag or move with the keyboard keeps its place on screen until Balance Splits, and one dropped near the middle of its split snaps there. |
@@ -154,7 +154,7 @@ Working:
   macOS-specific layout switching is not reproduced on Linux.
 
 - The menu beside the host filter lists the sidebar's views. Its checkboxes show or hide
-  each, and dragging a row, or its arrows, reorders them. The views scroll together, one
+  each, and its rows drag to reorder as the sidebar's own do. The views scroll together, one
   after another down a side and across the top or bottom. Activity right after Sessions
   starts halfway down the sidebar, or below Sessions if that list extends farther.
 

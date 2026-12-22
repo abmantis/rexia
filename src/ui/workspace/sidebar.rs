@@ -162,7 +162,12 @@ impl Workspace {
         }
     }
 
-    pub(super) fn render_sessions_header(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_sessions_header(
+        &self,
+        window: &gpui::Window,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let sidebar = &self.state.sidebar;
         let label = if sidebar.online_only {
             "Online Hosts".to_owned()
@@ -210,7 +215,7 @@ impl Workspace {
             "Sidebar Views".into(),
             theme.text_muted,
             self.views_menu_open
-                .then(|| self.render_views_menu(theme, cx)),
+                .then(|| self.render_views_menu(window, theme, cx)),
             |ws| ws.views_menu_open = !ws.views_menu_open,
             theme,
             cx,
@@ -651,7 +656,12 @@ pub(super) fn checkbox(checked: bool, theme: &Theme) -> Div {
 }
 
 /// A row of a sidebar menu, spaced like the context menu's.
-pub(super) fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    plain_menu_row(id, theme).hover(|d| d.bg(theme.overlay(0.08)))
+}
+
+/// A menu row that doesn't light up under the pointer, for its caller to say when.
+pub(super) fn plain_menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
     div()
         .id(id.into())
         .relative()
@@ -663,7 +673,6 @@ pub(super) fn menu_row(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div>
         .h(px(28.))
         .rounded(theme.radius())
         .cursor_pointer()
-        .hover(|d| d.bg(theme.overlay(0.08)))
 }
 
 fn row_icon(name: &'static str, theme: &Theme) -> gpui::Svg {

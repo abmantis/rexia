@@ -1,6 +1,9 @@
 //! Program activity in the workspace: badges on tabs, sessions and pane headers, desktop
 //! notifications and sounds for panes out of view, and the sidebar's activity list.
-use super::{Workspace, activity_mark};
+use super::{
+    Workspace, activity_mark,
+    sidebar_views::{divide, view_title},
+};
 use crate::{
     notify::{Note, Notifier, Urgency},
     rex::{
@@ -11,7 +14,7 @@ use crate::{
     settings::SidebarView,
     sound::{self, Cue},
     ui::{
-        components::{heading, small_icon_button, title},
+        components::{heading, small_icon_button},
         program_icons,
         theme::Theme,
         titles,
@@ -322,7 +325,6 @@ impl Workspace {
     }
 
     fn activity_rows(&self) -> Vec<Row> {
-        let settings = &self.settings.notifications;
         let mut rows = Vec::new();
         for (host, entry) in self.hosts.iter().enumerate() {
             let model = entry.handle.snapshot();
@@ -356,9 +358,8 @@ impl Workspace {
                 );
                 for (process, record) in &state.records {
                     let mark = self.record_mark(host, block, record);
-                    if mark.is_none()
-                        && !(settings.include_idle && record.state == ProgramState::Idle)
-                    {
+                    // Idle programs, and finished ones already seen, have no mark.
+                    if mark.is_none() {
                         continue;
                     }
                     let title = record
@@ -402,6 +403,7 @@ impl Workspace {
     pub(super) fn render_sidebar_activity(
         &self,
         divided: bool,
+        titled: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -550,38 +552,26 @@ impl Workspace {
         }
         let content = super::sidebar::sidebar_list(horizontal, if horizontal { 10. } else { 6. })
             .relative()
-            .map(|d| super::sidebar_views::divide(d, divided, horizontal, theme))
+            .map(|d| divide(d, divided, horizontal, theme))
             .child(self.track_bounds("activity-view".into(), cx))
             .flex_none()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(6.))
-                    .when(!horizontal, |d| d.pb(px(4.)))
-                    .child(
-                        div()
-                            .when(!horizontal, |d| d.flex_1())
-                            .child(title("Activity", theme)),
-                    )
-                    .child(
-                        small_icon_button(
-                            "activity-close",
-                            "x",
-                            theme.text_muted,
-                            theme,
-                            cx.listener(|ws, _, _, cx| {
-                                ws.update_settings(
-                                    |s| s.interface.show_view(SidebarView::Activity, false),
-                                    cx,
-                                );
-                            }),
-                        )
-                        .tooltip(self.tip("client.sidebar.activity.toggle", Some("Hide Activity"))),
-                    ),
-            )
+            .children(titled.then(|| {
+                let hide = small_icon_button(
+                    "activity-close",
+                    "x",
+                    theme.text_muted,
+                    theme,
+                    cx.listener(|ws, _, _, cx| {
+                        ws.update_settings(
+                            |s| s.interface.show_view(SidebarView::Activity, false),
+                            cx,
+                        );
+                    }),
+                )
+                .tooltip(self.tip("client.sidebar.activity.toggle", Some("Hide Activity")));
+                let view = SidebarView::Activity;
+                view_title(view, Some(hide.into_any_element()), horizontal, theme)
+            }))
             .child(list);
         content.into_any_element()
     }

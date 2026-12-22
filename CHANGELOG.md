@@ -22,13 +22,15 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   zoom and resize panes as in a tab; closing one only takes it out of the workspace.
   Workspaces are kept on this computer.
 - Choose the sidebar's views, and their order, from a menu beside the host filter:
-  Workspaces, Sessions and Activity, each shown or hidden. It replaces the two Activity
+  Workspaces, Sessions and Activity, each shown or hidden, and dragged to its place. A view
+  shown alone goes without its title. It replaces the two Activity
   settings, whose choices carry over.
 
 ### Changed
 
 - A working program's tab shows a turning donut on its icon, where the other status marks
   are, instead of dots after its title.
+- Activity leaves out idle programs. The setting that included them is gone.
 
 ## [0.11.0] - 2026-12-22
 
