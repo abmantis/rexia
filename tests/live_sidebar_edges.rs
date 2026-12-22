@@ -388,3 +388,70 @@ fn the_sidebar_lies_along_any_edge_and_shows_three_ways() {
     println!("pane header: hidden, then revealed for {block}");
     drop(sessions);
 }
+
+#[test]
+fn a_floating_sidebar_covers_the_border_of_the_pane_under_it() {
+    let Some(address) = common::server() else {
+        return;
+    };
+    let control = common::connect(&address);
+    let sessions = Sessions::create(&control, "rexia-sidebar-corner");
+    let mut h = Harness::open(&address, &sessions.ids[0], WIDTH, HEIGHT);
+    h.wait("a prompt", |m| {
+        (!focused_text(m).trim().is_empty()).then_some(())
+    });
+    settings(&mut h, |s| {
+        s.interface.sidebar_edge = SidebarEdge::Left;
+        s.interface.sidebar_behavior = SidebarBehavior::Hover;
+        s.interface.highlight_animation = rexia::settings::HighlightAnimation::Instant;
+        // Only the terminal is under the sidebar's corner.
+        s.interface.pane_headers = PaneHeaders::Hidden;
+    });
+    // The pane on the left has the highlight, along the edge the sidebar floats over.
+    h.run("pane.split.right", Value::Null);
+    h.wait("two panes", |m| {
+        (m.view()?.active_window()?.panes().len() == 2).then_some(())
+    });
+    h.run("pane.focus.left", Value::Null);
+    h.wait("the left one focused", |m| {
+        let window = m.view()?.active_window()?;
+        let panes = window.panes();
+        let focused = panes
+            .iter()
+            .find(|p| window.focused_block_id.as_ref() == Some(&p.block_id))?;
+        (focused.rect.x < 0.1).then_some(())
+    });
+    for style in [
+        rexia::settings::PaneStyle::Comfortable,
+        rexia::settings::PaneStyle::Compact,
+    ] {
+        settings(&mut h, move |s| s.interface.pane_style = style);
+        pointer(&mut h, 600., 400.);
+        frames(&mut h, 600);
+        pointer(&mut h, 4., 400.);
+        frames(&mut h, 600);
+        assert!(revealed(&mut h));
+        let float = h.wait_ui("the floating sidebar", |ws| {
+            ws.element_bounds("sidebar-float")
+        });
+        let lit = h.screenshot("sidebar-corner");
+        settings(&mut h, |s| s.interface.highlight_active_pane = false);
+        frames(&mut h, 100);
+        let unlit = h.screenshot("sidebar-corner-unlit");
+        settings(&mut h, |s| s.interface.highlight_active_pane = true);
+        let (left, top) = (f32::from(float.left()), f32::from(float.top()));
+        let shows = differing(&lit, &unlit, (left, top, 40., 40.));
+        println!("{style:?}: {shows} pixels of the highlight show at the sidebar's corner");
+        assert_eq!(shows, 0);
+        if style == rexia::settings::PaneStyle::Compact {
+            // Here the corner lies over the black terminal, which nothing in the sidebar
+            // should square off.
+            let image = image::open(&lit).unwrap().to_rgba8();
+            let scale = image.width() as f32 / WIDTH;
+            let at = |v: f32| ((v + 2.) * scale) as u32;
+            let outside = image.get_pixel(at(left), at(top)).0;
+            assert!(outside[..3].iter().all(|c| *c < 12), "{outside:?}");
+        }
+    }
+    drop(sessions);
+}

@@ -9,6 +9,8 @@ use gpui::{
 };
 
 const FADE_HEIGHT: gpui::Pixels = px(14.);
+/// Either side of a sidebar's rows.
+const LIST_PADDING: gpui::Pixels = px(10.);
 
 /// A list down the sidebar, or across it when the sidebar lies along the top or bottom.
 pub(super) fn sidebar_list(horizontal: bool, gap: f32) -> Div {
@@ -447,6 +449,9 @@ impl Workspace {
         let horizontal = self.sidebar_horizontal();
         let surface = self.sidebar_surface(theme);
         let opaque = surface.a >= 1.;
+        // A floating sidebar's corners would clip only to a square, so the fades down a side
+        // keep in from them, over the rows.
+        let inset = LIST_PADDING.max(theme.radius() * 0.7);
         let fade = |start: bool| {
             let angle = match (horizontal, start) {
                 (false, true) => 180.,
@@ -460,7 +465,7 @@ impl Workspace {
                     if horizontal {
                         d.top_0().bottom_0().w(FADE_HEIGHT)
                     } else {
-                        d.left_0().right_0().h(FADE_HEIGHT)
+                        d.left(inset).right(inset).h(FADE_HEIGHT)
                     }
                 })
                 .when(start && horizontal, |d| d.left_0())
@@ -500,7 +505,7 @@ impl Workspace {
                             list.items_center().px(FADE_HEIGHT).overflow_x_scroll()
                         } else {
                             list.flex_col()
-                                .px(px(10.))
+                                .px(LIST_PADDING)
                                 .py(FADE_HEIGHT)
                                 .overflow_y_scroll()
                         }
