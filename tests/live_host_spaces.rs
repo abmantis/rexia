@@ -134,6 +134,11 @@ fn each_host_gets_a_space_reached_by_its_icon_or_a_swipe() {
     let middle = f32::from(first.left() + last.right()) / 2.;
     let width = h.workspace(|ws| ws.settings.interface.sidebar_width);
     assert!((middle - width / 2.).abs() < 1., "centered: {middle}");
+    let (new_session, add_host) = h.workspace(|ws| {
+        let button = |key| ws.element_bounds(key).unwrap();
+        (button("sidebar-new-session"), button("sidebar-add-host"))
+    });
+    assert!(new_session.right() <= first.left() && last.right() <= add_host.left());
 
     // Its icon, and swipes both ways, wrapping around.
     click(&mut h, "space:other");

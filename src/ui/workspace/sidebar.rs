@@ -402,8 +402,8 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// Along the sidebar's foot, the hosts' spaces and buttons as Rex's: a new session and
-    /// a new host.
+    /// The buttons along the sidebar's foot, as Rex's: a new session and a new host. With a
+    /// space for each host, they go on either side of the hosts' icons.
     pub(super) fn render_sidebar_footer(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let spaces = self.render_space_switcher(theme, cx);
         let button = |id: &'static str, name: &'static str| {
@@ -412,36 +412,28 @@ impl Workspace {
                 .relative()
                 .child(self.track_bounds(id.into(), cx))
         };
-        let buttons = div()
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap(px(2.))
-            .child(
-                button("sidebar-new-session", "copy-plus")
-                    .tooltip(self.tip("session.new", None))
-                    .on_click(cx.listener(|ws, _, _, cx| ws.new_session(ws.active, cx))),
-            )
-            .child(
-                button("sidebar-add-host", "world-plus")
-                    .tooltip(self.tip("client.host.add", None))
-                    .on_click(cx.listener(|ws, _, window, cx| ws.open_add_host(window, cx))),
-            );
-        let footer = div()
+        let new_session = button("sidebar-new-session", "copy-plus")
+            .tooltip(self.tip("session.new", None))
+            .on_click(cx.listener(|ws, _, _, cx| ws.new_session(ws.active, cx)));
+        let add_host = button("sidebar-add-host", "world-plus")
+            .tooltip(self.tip("client.host.add", None))
+            .on_click(cx.listener(|ws, _, window, cx| ws.open_add_host(window, cx)));
+        div()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(2.))
-            .px(px(10.));
-        if self.sidebar_horizontal() {
-            return footer.children(spaces).child(buttons.flex_none());
-        }
-        // Equal room on both sides centers the spaces, until they need the empty side's.
-        footer
-            .h(px(36.))
-            .child(div().flex_1())
+            .map(|d| {
+                if self.host_spaces() {
+                    d.justify_between().gap(px(6.))
+                } else {
+                    d.justify_end().gap(px(2.))
+                }
+            })
+            .when(!self.sidebar_horizontal(), |d| d.h(px(36.)))
+            .px(px(10.))
+            .child(new_session)
             .children(spaces)
-            .child(buttons.flex_1().min_w(px(54.)))
+            .child(add_host)
     }
 
     /// The sidebar's color at its chosen opacity; it lies under the panes too.

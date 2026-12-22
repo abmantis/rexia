@@ -12,8 +12,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The panes' colors split apart under a hover sidebar's or tab strip's glow, as through a
   lens. Settings › Interface › Sidebar › Chromatic aberration under the glow turns it off.
 - Give each host its own space: the sidebar shows one host at a time, along any edge. Switch
-  with the host icons at its end, each marked with its programs' most urgent status, or
-  swipe sideways on the sidebar. Turn it on in Settings › Interface › Sidebar › Separate
+  with the host icons at its end, between New Session and Add Host, each marked with its
+  programs' most urgent status, or swipe sideways on the sidebar. Turn it on in Settings › Interface › Sidebar › Separate
   hosts into spaces.
 
 ### Changed
