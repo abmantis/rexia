@@ -1,12 +1,11 @@
 name: Nix cache
 
 # Builds the Nix package and pushes it to the public Snowstead cache that
-# flake.nix points to. Runs on main as well as releases, because
-# `nix run github:hackrdotsh/rexia` builds the latest main.
+# flake.nix points to. Runs on main, because `nix run github:hackrdotsh/rexia`
+# builds the latest main. Depot CI runs this file; releases stay on GitHub Actions.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -24,9 +23,9 @@ jobs:
       matrix:
         include:
           - system: x86_64-linux
-            runner: ubuntu-24.04
+            runner: depot-ubuntu-24.04-8
           - system: aarch64-linux
-            runner: ubuntu-24.04-arm
+            runner: depot-ubuntu-24.04-arm-8
     runs-on: ${{ matrix.runner }}
     env:
       SNOWSTEAD_REV: 9b718359c6d84a00314f03235b46d91bf08cae94
@@ -42,12 +41,25 @@ jobs:
       - name: Build Rexia
         run: nix build --print-build-logs --out-link rexia .#rexia
 
-      # Pushed along with Rexia, so later runs download it.
+      # Collecting the crates takes over a minute and changes only with Cargo.lock,
+      # so they're pushed too and later runs download them.
+      - name: Link the vendored crates
+        run: nix build --out-link cargo-deps .#rexia.cargoDeps
+
+      # Pushed along with Rexia, so later runs download it. Its own tests are
+      # skipped because one that depends on signal timing fails on CI machines.
       - name: Build the Snowstead CLI
-        run: nix build --out-link snowstead "github:Polymath-AS/snowstead/$SNOWSTEAD_REV"
+        run: |
+          nix build --print-build-logs --impure --out-link snowstead --expr '
+            let
+              rev = builtins.getEnv "SNOWSTEAD_REV";
+              flake = builtins.getFlake "github:Polymath-AS/snowstead/${rev}";
+            in
+            flake.packages.${builtins.currentSystem}.default.overrideAttrs { doCheck = false; }
+          '
 
       - name: Push to the cache
         env:
           SNOWSTEAD_URL: https://api.snowstead.com
           SNOWSTEAD_TOKEN: ${{ secrets.SNOWSTEAD_TOKEN }}
-        run: ./snowstead/bin/snowstead push rexia ./rexia ./snowstead
+        run: ./snowstead/bin/snowstead push rexia ./rexia ./cargo-deps ./snowstead

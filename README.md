@@ -169,11 +169,11 @@ labeled `self-hosted`, `Linux`, and `X64`, which needs Docker for their containe
 aarch64 jobs run on GitHub's arm64 runners. Tags with a hyphen, such as `v0.2.0-beta.1`, become
 prereleases, which the install script skips.
 
-`.github/workflows/nix-cache.yml` builds the Nix package for x86_64 and aarch64 on
-each push to `main` and each `v*` tag, and pushes it to the
-[Nix binary cache](#nix-binary-cache). It needs a `SNOWSTEAD_TOKEN` repository secret
-that can write to the `rexia` cache. A new commit has no prebuilt package until its
-run finishes.
+`.depot/workflows/nix-cache.yml` builds the Nix package for x86_64 and aarch64 on
+each push to `main`, and pushes it to the [Nix binary cache](#nix-binary-cache). It
+runs on [Depot CI](https://depot.dev/docs/ci/overview), not GitHub Actions, and needs a
+`SNOWSTEAD_TOKEN` secret there that can write to the `rexia` cache. A new commit has no
+prebuilt package until its run finishes.
 
 ### Release signing
 
