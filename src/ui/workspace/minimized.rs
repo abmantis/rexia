@@ -1,8 +1,14 @@
 //! Minimized floating windows, as chips in a corner of the panes: each has its program's
-//! icon, title and status, centered until the pointer is over it, when they move aside for
-//! the buttons to maximize, dock or close it. A click restores the window; dragging a chip
-//! moves them all to another corner.
-use super::{Drag, Workspace, activity_mark, close_guard::CloseTarget, header_reveal, motion};
+//! icon, then its title and status, centered until the pointer is over it, when they move
+//! aside for the buttons to maximize, dock or close it. A click restores the window. A
+//! dragged chip moves among the others, which make room as the sidebar's rows do, or takes
+//! them all to another corner.
+use super::{
+    Workspace, activity_mark,
+    close_guard::CloseTarget,
+    dragging::{Grab, SessionPreviewRows, SidebarList},
+    header_reveal, motion,
+};
 use crate::{
     rex::{host::HostModel, view},
     ui::{
@@ -12,7 +18,7 @@ use crate::{
     },
 };
 use gpui::{
-    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Window, div,
+    AnyElement, Context, Div, IntoElement, MouseButton, MouseDownEvent, SharedString, Window, div,
     prelude::*, px,
 };
 use serde_json::json;
@@ -23,9 +29,10 @@ const CHIP_LEFT: f32 = 8.;
 const CHIP_RIGHT: f32 = 6.;
 const CHIP_GAP: f32 = 8.;
 const BUTTON_GAP: f32 = 2.;
-/// How far right of its place beside the buttons a chip's title sits to be centered.
+const ICON_SIZE: f32 = 18.;
+/// How far right of its place beside the icon a chip's title sits to be centered.
 const CENTERING: f32 =
-    (CHIP_GAP + 3. * SMALL_ICON_BUTTON_WIDTH + 2. * BUTTON_GAP + CHIP_RIGHT - CHIP_LEFT) / 2.;
+    (3. * SMALL_ICON_BUTTON_WIDTH + 2. * BUTTON_GAP + CHIP_RIGHT - CHIP_LEFT - ICON_SIZE) / 2.;
 const TITLE_MAX_WIDTH: f32 = 200.;
 /// Between the chips and the panes' edges.
 const MARGIN: f32 = 12.;
@@ -63,16 +70,31 @@ impl Workspace {
         theme: &Theme,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let layers = tab.minimized_layers();
+        let mut layers = tab.minimized_layers();
         // A chip that goes from under the pointer never hears it leave.
         self.chip_hovers.retain(|id, _| {
             layers
                 .iter()
                 .any(|layer| layer.layer_id.as_ref() == Some(id))
         });
+        let preview = self.sidebar_preview_rows(
+            SidebarList::Minimized(tab.id().to_owned()),
+            layers.iter().filter_map(|layer| layer.layer_id.as_deref()),
+        );
+        if let Some(preview) = &preview {
+            layers.sort_by_key(|layer| {
+                let id = layer.layer_id.as_ref();
+                preview.order.iter().position(|each| Some(each) == id)
+            });
+            if preview.animating && !cx.reduce_motion() {
+                window.request_animation_frame();
+            }
+        }
         let chips: Vec<_> = layers
             .into_iter()
-            .filter_map(|layer| self.minimized_chip(layer, model, window, theme, cx))
+            .filter_map(|layer| {
+                self.minimized_chip(tab.id(), layer, preview.as_ref(), model, window, theme, cx)
+            })
             .collect();
         if chips.is_empty() {
             return None;
@@ -95,14 +117,88 @@ impl Workspace {
         Some(chips.into_any_element())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn minimized_chip(
         &self,
+        tab: &str,
         layer: &view::Layer,
+        preview: Option<&SessionPreviewRows>,
         model: &HostModel,
         window: &Window,
         theme: &Theme,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        let id = layer.layer_id.clone()?;
+        if self.chip_shown(&id, cx).1 {
+            window.request_animation_frame();
+        }
+        let grab = Grab::Minimized(tab.to_owned(), id.clone());
+        let still = cx.reduce_motion();
+        let (offset, drift) = preview.map_or_else(Default::default, |preview| {
+            (preview.placement(&id, still).0, preview.drift(&id, still))
+        });
+        let (hovered, restored) = (id.clone(), id.clone());
+        let chip = self
+            .chip_face(layer, model, theme, cx)?
+            .id(SharedString::from(format!("restore-{id}")))
+            .relative()
+            .left(offset)
+            .top(drift)
+            // While it's dragged, the one under the pointer stands for it.
+            .when(self.dragging().as_ref() == Some(&grab), |d| d.opacity(0.))
+            .cursor_pointer()
+            // A press here isn't for the terminal under it.
+            .block_mouse_except_scroll()
+            .child(self.track_bounds(format!("minimized:{id}"), cx))
+            .on_hover(cx.listener(move |ws, over: &bool, _, cx| {
+                let hover = ChipHover {
+                    over: *over,
+                    from: ws.chip_shown(&hovered, cx).0,
+                    started: Instant::now(),
+                };
+                ws.chip_hovers.insert(hovered.clone(), hover);
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |ws, event: &MouseDownEvent, _, _| {
+                    if let Some(session) = ws.session_id() {
+                        ws.press_sidebar_drag(grab.clone(), session, event.position);
+                    }
+                }),
+            )
+            .on_click(cx.listener(move |ws, _, _, _| {
+                if !ws.sidebar_drag_consumed {
+                    ws.restore_layer(restored.clone());
+                }
+            }));
+        Some(chip.into_any_element())
+    }
+
+    /// The chip of `layer` as it's dragged, to draw under the pointer.
+    pub(super) fn dragged_chip(
+        &self,
+        layer: &str,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let model = self.model();
+        let tab = model.view()?.active_window()?;
+        let layers = tab.minimized_layers();
+        let layer = layers
+            .into_iter()
+            .find(|each| each.layer_id.as_deref() == Some(layer))?;
+        self.chip_face(layer, &model, theme, cx)
+    }
+
+    /// What a chip looks like, buttons included.
+    fn chip_face(
+        &self,
+        layer: &view::Layer,
+        model: &HostModel,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
         let layer_id = layer.layer_id.clone()?;
         let block = layer.blocks.first()?;
         let block_id = block.block_id.clone()?;
@@ -114,17 +210,22 @@ impl Workspace {
             .iter()
             .filter_map(|block| block.block_id.as_deref())
             .find_map(|id| self.mark_for(self.active, id, model.blocks.get(id)));
+        let mark = status
+            .map(|(state, badge)| activity_mark(state, badge, &self.status_motion(cx), theme));
         let colors = self
             .panes
             .get(&block_id)
             .and_then(|pane| pane.read(cx).default_colors());
+        let icon = crate::ui::program_icons::render_icon(
+            titles::program_icon(state),
+            ICON_SIZE,
+            theme.text,
+            theme,
+            colors,
+        );
 
-        let hover = self.chip_hovers.get(&layer_id).copied();
-        let (shown, moving) = self.chip_shown(hover, cx);
-        if moving {
-            window.request_animation_frame();
-        }
-
+        let (shown, _) = self.chip_shown(&layer_id, cx);
+        let over = self.chip_hovers.get(&layer_id).is_some_and(|h| h.over);
         let button = |name: &str, icon, tip: &'static str, act: LayerAction| {
             let layer = layer_id.clone();
             small_icon_button(
@@ -132,7 +233,11 @@ impl Workspace {
                 icon,
                 theme.text,
                 theme,
-                cx.listener(move |ws, _, _, cx| act(ws, &layer, cx)),
+                cx.listener(move |ws, _, _, cx| {
+                    if !ws.sidebar_drag_consumed {
+                        act(ws, &layer, cx)
+                    }
+                }),
             )
             .rounded(theme.radius())
             .tooltip(crate::ui::components::tooltip(tip, None))
@@ -146,9 +251,7 @@ impl Workspace {
             .gap(px(BUTTON_GAP))
             // The title is mostly out of the way by the time they show.
             .opacity((shown * 2. - 1.).max(0.))
-            .when(shown == 0. && !hover.is_some_and(|h| h.over), |d| {
-                d.invisible()
-            })
+            .when(shown == 0. && !over, |d| d.invisible())
             .child(self.track_bounds(format!("minimized-buttons:{layer_id}"), cx))
             .child(button(
                 "maximize",
@@ -166,36 +269,21 @@ impl Workspace {
                 ws.request_close(CloseTarget::Layer(layer.to_owned()), cx)
             }));
 
-        let contents =
-            div()
-                .relative()
-                .left(px(CENTERING * (1. - shown)))
-                .flex()
-                .items_center()
-                .gap(px(CHIP_GAP))
-                .child(crate::ui::program_icons::render_icon(
-                    titles::program_icon(state),
-                    18.,
-                    theme.text,
-                    theme,
-                    colors,
-                ))
-                .child(
-                    div()
-                        .max_w(px(TITLE_MAX_WIDTH))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(title),
-                )
-                .children(status.map(|(state, badge)| {
-                    activity_mark(state, badge, &self.status_motion(cx), theme)
-                }));
-
-        let hovered = layer_id.clone();
-        let chip = div()
-            .id(SharedString::from(format!("restore-{layer_id}")))
+        let title = div()
+            .max_w(px(TITLE_MAX_WIDTH))
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .child(title);
+        let contents = div()
             .relative()
+            .left(px(CENTERING * (1. - shown)))
+            .flex()
+            .items_center()
+            .gap(px(CHIP_GAP))
+            .child(title)
+            .children(mark);
+        let face = div()
             .flex()
             .flex_none()
             .items_center()
@@ -207,50 +295,62 @@ impl Workspace {
             .bg(theme.surface_high)
             .border(theme.border_width)
             .border_color(theme.border)
-            .cursor_pointer()
+            .font_family(theme.ui_font.clone())
             .text_size(px(12.))
             .text_color(theme.text)
-            .child(self.track_bounds(format!("minimized:{layer_id}"), cx))
+            .child(icon)
             .child(contents)
-            .child(buttons)
-            .on_hover(cx.listener(move |ws, over: &bool, _, cx| {
-                let before = ws.chip_hovers.get(&hovered).copied();
-                let (from, _) = ws.chip_shown(before, cx);
-                let hover = ChipHover {
-                    over: *over,
-                    from,
-                    started: Instant::now(),
-                };
-                ws.chip_hovers.insert(hovered.clone(), hover);
-                cx.notify();
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|ws, event: &MouseDownEvent, _, _| {
-                    ws.drag = Some(Drag::Minimized {
-                        start: event.position,
-                        moved: false,
-                    });
-                }),
-            )
-            .on_click(cx.listener(move |ws, _, _, _| {
-                if !matches!(ws.drag, Some(Drag::Minimized { moved: true, .. })) {
-                    ws.restore_layer(layer_id.clone());
-                }
-            }));
-        Some(chip.into_any_element())
+            .child(buttons);
+        Some(face)
     }
 
-    fn chip_shown(&self, hover: Option<ChipHover>, cx: &Context<Self>) -> (f32, bool) {
+    /// How far up `layer`'s buttons are, and whether they're still moving.
+    fn chip_shown(&self, layer: &str, cx: &Context<Self>) -> (f32, bool) {
         let style = self.settings.interface.animation;
         let duration = style.duration().filter(|_| !cx.reduce_motion());
-        hover.map_or((0., false), |hover| {
+        self.chip_hovers.get(layer).map_or((0., false), |hover| {
             hover.shown(
                 duration.unwrap_or_default(),
                 motion::easing(style),
                 Instant::now(),
             )
         })
+    }
+
+    /// The minimized windows of `tab`, in the order their chips are shown.
+    pub(super) fn minimized_order(&self, tab: &str) -> Vec<String> {
+        let model = self.model();
+        let Some(tab) = model.view().and_then(|view| view.window(tab)) else {
+            return Vec::new();
+        };
+        let layers = tab.minimized_layers();
+        layers
+            .into_iter()
+            .filter_map(|layer| layer.layer_id.clone())
+            .collect()
+    }
+
+    /// Move `layer` just before another of the tab's minimized windows, or after them all.
+    /// Chips follow the windows' stacking order, which the server keeps.
+    pub(super) fn place_minimized(
+        &self,
+        session: &str,
+        tab: &str,
+        layer: &str,
+        before: Option<String>,
+    ) {
+        let order = self.minimized_order(tab);
+        let last = || order.iter().rev().find(|id| *id != layer).cloned();
+        let (method, beside) = match before {
+            Some(before) => ("session.lower_layer", Some(before)),
+            None => ("session.raise_layer", last()),
+        };
+        if let Some(beside) = beside {
+            self.call(
+                method,
+                json!({"session_id": session, "layer_id": layer, "relative_layer_id": beside}),
+            );
+        }
     }
 
     /// The panes of `layer`, in the tab on screen.

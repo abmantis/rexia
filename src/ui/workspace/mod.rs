@@ -190,10 +190,6 @@ enum Drag {
         origin: Rect,
         bounds: Rect,
     },
-    Minimized {
-        start: Point<Pixels>,
-        moved: bool,
-    },
 }
 
 pub struct Workspace {
@@ -1300,14 +1296,6 @@ impl Workspace {
                 bounds.x = (origin.x + fx - sx).clamp(0., 1. - origin.w);
                 bounds.y = (origin.y + fy - sy).clamp(0., 1. - origin.h);
             }
-            Some(Drag::Minimized { start, moved }) => {
-                if pressed {
-                    let delta = event.position - *start;
-                    *moved |= delta.x.abs() > px(4.) || delta.y.abs() > px(4.);
-                } else {
-                    self.drag = None;
-                }
-            }
             None => return,
         }
         if let Some((method, payload)) = send {
@@ -1316,7 +1304,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn on_mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.sidebar_resize_released(cx) {
             return;
         }
@@ -1349,12 +1337,6 @@ impl Workspace {
                     "bounds": [bounds.x, bounds.y, bounds.w, bounds.h]}),
             ),
             Some(Drag::Layer { .. }) => {}
-            Some(Drag::Minimized { moved: true, .. }) => {
-                let (x, y) = self.fraction(event.position);
-                let corner = crate::settings::MinimizedCorner::from_position(x, y);
-                self.update_settings(|s| s.interface.minimized_corner = corner, cx);
-            }
-            Some(Drag::Minimized { .. }) => {}
             None => return,
         }
         cx.notify();
@@ -3078,7 +3060,7 @@ impl Render for Workspace {
             .children(self.render_update(&theme, cx))
             .children(self.render_quick_look(&theme, cx))
             .children(self.render_context_menu(&theme, cx))
-            .children(self.render_drag(&theme))
+            .children(self.render_drag(&theme, cx))
             .children(self.moving_pane().then(dragging::grabbing_cursor))
             .children(self.render_ssh_question(&theme, cx))
             .children(self.render_focus_trail(window, &theme, cx))

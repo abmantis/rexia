@@ -272,7 +272,8 @@ Working:
   starts once the pointer moves a few pixels, carries the tab's or pane's title, and
   Escape cancels it. A pane header is two islands, its icon and title and its buttons. Over
   the title the pointer is an open hand and the icon becomes a move arrow; the hand
-  closes while the pane moves. Ctrl-click still opens a link, on release over the same cell, so a
+  closes while the pane moves. Minimized windows' chips reorder like
+  the sidebar's rows, which is the windows' stacking order on the server. Ctrl-click still opens a link, on release over the same cell, so a
   Ctrl-drag that starts on one doesn't open it.
 
 - Mute Tab: right-clicking a tab in the sidebar opens its menu (Rename

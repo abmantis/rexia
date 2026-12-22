@@ -1,18 +1,20 @@
 //! Dragging tabs, sessions and panes, as Rex for Mac does: a sidebar's tab or session dropped
 //! between others moves there, down a side or across the top or bottom; a pane, picked up by
 //! its header or with Ctrl held anywhere over it, drops beside another pane, onto a tab to
-//! move there, or between tabs to become a tab of its own. A drag starts once the pointer
-//! moves a few pixels, shows where it will land, and Escape cancels.
+//! move there, or between tabs to become a tab of its own. Minimized windows' chips reorder
+//! as the sidebar's rows do. A drag starts once the pointer moves a few pixels, shows where
+//! it will land, and Escape cancels.
 use super::{Drag, Workspace};
 use crate::{
     rex::{
         host::{HostCommand, TRANSFER_WINDOW_REVISION, shell_layout_for},
         view,
     },
+    settings::MinimizedCorner,
     ui::{theme::Theme, titles},
 };
 use gpui::{
-    AnyElement, Bounds, Context, CursorStyle, Pixels, Point, canvas, deferred, div, point,
+    AnyElement, Bounds, Context, CursorStyle, Div, Pixels, Point, canvas, deferred, div, point,
     prelude::*, px, size,
 };
 use serde_json::json;
@@ -39,6 +41,8 @@ pub(super) struct SessionPreview {
     spots: Vec<(String, Bounds<Pixels>)>,
     order: Vec<String>,
     offsets: HashMap<String, Pixels>,
+    /// How far off the list's line the grabbed row was dropped.
+    drop_drift: Pixels,
     started: Instant,
     pending: bool,
 }
@@ -47,6 +51,8 @@ pub(super) struct SessionPreview {
 pub(super) enum SidebarList {
     Sessions(usize),
     Tabs(usize, String),
+    /// The chips of a tab's minimized windows, which aren't in the sidebar but move alike.
+    Minimized(String),
 }
 
 pub(super) struct SessionPreviewRows<'a> {
@@ -68,6 +74,14 @@ impl SessionPreviewRows<'_> {
             self.preview.offsets.get(id).copied().unwrap_or_default() * remaining,
             false,
         )
+    }
+
+    /// How far off the list's line `id` still is after it was dropped there.
+    pub fn drift(&self, id: &str, reduce_motion: bool) -> Pixels {
+        if reduce_motion || id != self.preview.grabbed {
+            return Pixels::ZERO;
+        }
+        self.preview.drop_drift * self.remaining
     }
 }
 
@@ -147,6 +161,8 @@ pub enum Grab {
     /// A session in the sidebar: its host and ID.
     Session(usize, String),
     SidebarTab(usize, String, String),
+    /// A minimized window's chip: its tab and layer.
+    Minimized(String, String),
 }
 
 impl Grab {
@@ -156,7 +172,8 @@ impl Grab {
             Self::SidebarTab(host, session, id) => {
                 Some((SidebarList::Tabs(*host, session.clone()), id))
             }
-            _ => None,
+            Self::Minimized(tab, layer) => Some((SidebarList::Minimized(tab.clone()), layer)),
+            Self::Pane(_) => None,
         }
     }
 }
@@ -197,6 +214,22 @@ pub enum Landing {
     Beside { anchor: String, side: Side },
     /// The session goes just before this one of its host's, or last.
     SessionBefore(Option<String>),
+    /// The minimized window's chip goes just before this one, or last.
+    ChipBefore(Option<String>),
+    /// The chips of minimized windows all move to this corner.
+    Corner(MinimizedCorner),
+}
+
+impl Landing {
+    /// For a row moving within its own list, the row it goes before, or `None` for last.
+    fn within_list(&self) -> Option<&Option<String>> {
+        match self {
+            Self::SessionBefore(before) | Self::TabBefore(before) | Self::ChipBefore(before) => {
+                Some(before)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A tab on screen and where it's drawn, in order.
@@ -205,6 +238,16 @@ struct TabSpot {
     bounds: Bounds<Pixels>,
     /// Tabs listed down the sidebar rather than across the top or bottom.
     vertical: bool,
+}
+
+impl Moving {
+    /// How far off its row's line a chip is let go, for it to settle from there.
+    fn drop_drift(&self) -> Pixels {
+        match self.grab {
+            Grab::Minimized(..) => self.at.y - self.start.y,
+            _ => Pixels::ZERO,
+        }
+    }
 }
 
 /// Keeps the closed hand while a pane moves, whatever the pointer passes over.
@@ -217,9 +260,10 @@ pub(super) fn grabbing_cursor() -> impl IntoElement {
 }
 
 impl Workspace {
-    /// A pane is being dragged: a tiled one to a new place, or a floating one around.
+    /// A pane is being dragged: a tiled one to a new place, a floating one around, or a
+    /// minimized one's chip.
     pub(super) fn moving_pane(&self) -> bool {
-        matches!(self.dragging(), Some(Grab::Pane(_)))
+        matches!(self.dragging(), Some(Grab::Pane(_) | Grab::Minimized(..)))
             || matches!(self.drag, Some(Drag::Layer { .. }))
     }
 
@@ -229,6 +273,7 @@ impl Workspace {
         match list {
             SidebarList::Sessions(_) => self.sidebar_horizontal(),
             SidebarList::Tabs(..) => self.sidebar_horizontal() || self.tabs_above(),
+            SidebarList::Minimized(_) => true,
         }
     }
 
@@ -307,6 +352,7 @@ impl Workspace {
                     })
                 })
                 .unwrap_or_default(),
+            SidebarList::Minimized(tab) => self.minimized_order(tab),
         }
     }
 
@@ -317,6 +363,7 @@ impl Workspace {
                 let key = match list {
                     SidebarList::Sessions(host) => format!("session-group:{host}:{id}"),
                     SidebarList::Tabs(..) => format!("side-tab:{id}"),
+                    SidebarList::Minimized(_) => format!("minimized:{id}"),
                 };
                 let bounds = self.element_bounds(&key)?;
                 Some((id, bounds))
@@ -389,7 +436,17 @@ impl Workspace {
             (first.top(), last.bottom())
         };
         let along = preview.along(at);
-        if along < start - slack || along > end + slack {
+        let past_ends = along < start - slack || along > end + slack;
+        if let SidebarList::Minimized(_) = list {
+            // Chips have nowhere else to go but another corner, once clear of the row.
+            let (x, y) = self.fraction(at);
+            let corner = MinimizedCorner::from_position(x, y);
+            let height = first.size.height;
+            let off_row = at.y < first.top() - height || at.y > first.bottom() + height;
+            if (past_ends || off_row) && corner != self.settings.interface.minimized_corner {
+                return Some(Landing::Corner(corner));
+            }
+        } else if past_ends {
             return None;
         }
         let middle = |b: &Bounds<Pixels>| preview.along(b.center());
@@ -400,6 +457,7 @@ impl Workspace {
         Some(match list {
             SidebarList::Sessions(_) => Landing::SessionBefore(before),
             SidebarList::Tabs(..) => Landing::TabBefore(before),
+            SidebarList::Minimized(_) => Landing::ChipBefore(before),
         })
     }
 
@@ -421,30 +479,30 @@ impl Workspace {
                 order: spots.iter().map(|(id, _)| id.clone()).collect(),
                 spots,
                 offsets: HashMap::new(),
+                drop_drift: Pixels::ZERO,
                 started: Instant::now(),
                 pending: false,
             });
         }
         let landing = self.sidebar_landing(&list, id, at);
-        let valid = matches!(
-            landing,
-            Some(Landing::SessionBefore(_) | Landing::TabBefore(_))
-        );
+        let before = landing.as_ref().and_then(Landing::within_list);
         let preview = self.session_preview.as_mut().unwrap();
         let start = self
             .moving
             .as_ref()
             .map_or(preview.along(at), |moving| preview.along(moving.start));
         let mut order: Vec<_> = preview.spots.iter().map(|(key, _)| key.clone()).collect();
-        if let Some(Landing::SessionBefore(before) | Landing::TabBefore(before)) = landing
+        if let Some(before) = before
             && let Some(from) = order.iter().position(|key| key == id)
         {
             let key = order.remove(from);
-            let to = before.and_then(|before| order.iter().position(|key| *key == before));
+            let to = before
+                .as_ref()
+                .and_then(|before| order.iter().position(|key| key == before));
             order.insert(to.unwrap_or(order.len()), key);
         }
         preview.retarget(order, self.settings.interface.animation);
-        preview.grab_offset = if valid {
+        preview.grab_offset = if before.is_some() {
             let base: Vec<_> = preview.spots.iter().map(|(id, _)| id.clone()).collect();
             preview.positions(&base).get(id).map(|origin| {
                 *origin + (preview.along(at) - start) - preview.positions(&preview.order)[id]
@@ -529,6 +587,7 @@ impl Workspace {
             {
                 let original = preview.spots.iter().map(|(id, _)| id.clone()).collect();
                 let style = self.settings.interface.animation;
+                preview.drop_drift = m.drop_drift();
                 if preview.order != original {
                     preview.retarget(original, style);
                     preview.grab_offset = None;
@@ -615,8 +674,8 @@ impl Workspace {
             }
         };
         match grab {
-            // Handled above, among the session rows.
-            Grab::Session(..) | Grab::SidebarTab(..) => None,
+            // Handled above, among their own rows.
+            Grab::Session(..) | Grab::SidebarTab(..) | Grab::Minimized(..) => None,
             Grab::Pane(block) => {
                 if over_strip {
                     let model = self.model();
@@ -722,11 +781,20 @@ impl Workspace {
             }
             return true;
         };
+        if let Some(preview) = &mut self.session_preview {
+            preview.drop_drift = moving.drop_drift();
+        }
         let session = moving.session;
         match (moving.grab, landing) {
+            (Grab::Minimized(..), Landing::Corner(corner)) => {
+                self.session_preview = None;
+                self.update_settings(|s| s.interface.minimized_corner = corner, cx);
+            }
             (
-                grab @ (Grab::Session(..) | Grab::SidebarTab(..)),
-                Landing::SessionBefore(before) | Landing::TabBefore(before),
+                grab @ (Grab::Session(..) | Grab::SidebarTab(..) | Grab::Minimized(..)),
+                Landing::SessionBefore(before)
+                | Landing::TabBefore(before)
+                | Landing::ChipBefore(before),
             ) => {
                 if let Some(preview) = &mut self.session_preview
                     && !preview
@@ -744,6 +812,9 @@ impl Workspace {
                                 payload["before_window_id"] = json!(before);
                             }
                             self.hosts[host].handle.call("session.move_window", payload);
+                        }
+                        Grab::Minimized(tab, layer) => {
+                            self.place_minimized(&session, &tab, &layer, before)
                         }
                         _ => unreachable!(),
                     }
@@ -763,10 +834,11 @@ impl Workspace {
                     .detach();
                 } else if let Some(preview) = &mut self.session_preview {
                     preview.settle(self.settings.interface.animation);
-                    if preview
-                        .offsets
-                        .values()
-                        .all(|offset| *offset == Pixels::ZERO)
+                    if preview.drop_drift == Pixels::ZERO
+                        && preview
+                            .offsets
+                            .values()
+                            .all(|offset| *offset == Pixels::ZERO)
                     {
                         self.session_preview = None;
                     }
@@ -940,9 +1012,13 @@ impl Workspace {
     }
 
     /// The dragged thing under the pointer, and where it would land.
-    pub(super) fn render_drag(&self, theme: &Theme) -> Option<AnyElement> {
+    pub(super) fn render_drag(&self, theme: &Theme, cx: &Context<Self>) -> Option<AnyElement> {
         let moving = self.moving.as_ref().filter(|m| m.active)?;
         if let Some((list, id)) = moving.grab.sidebar() {
+            if matches!(list, SidebarList::Minimized(_)) {
+                let face = self.dragged_chip(id, theme, cx)?;
+                return self.under_pointer(id, moving, face);
+            }
             if matches!(
                 self.sidebar_landing(&list, id, moving.at),
                 Some(Landing::SessionBefore(_) | Landing::TabBefore(_))
@@ -955,7 +1031,7 @@ impl Workspace {
         let model = self.model();
         let view = model.view()?;
         let title = match &moving.grab {
-            Grab::Session(..) | Grab::SidebarTab(..) => String::new(),
+            Grab::Session(..) | Grab::SidebarTab(..) | Grab::Minimized(..) => String::new(),
             Grab::Pane(block) => view
                 .window_of(block)
                 .and_then(|w| w.block(block))
@@ -1031,7 +1107,13 @@ impl Workspace {
                         .bg(theme.primary.opacity(0.18))
                         .into_any_element()
                 }),
-            Some(Landing::SessionBefore(_) | Landing::TransferTab { .. }) | None => None,
+            Some(
+                Landing::SessionBefore(_)
+                | Landing::ChipBefore(_)
+                | Landing::Corner(_)
+                | Landing::TransferTab { .. },
+            )
+            | None => None,
         };
         let chip = div()
             .absolute()
@@ -1089,20 +1171,9 @@ impl Workspace {
                 let model = self.hosts.get(*host)?.handle.snapshot();
                 titles::tab_title(model.views.get(session)?.window(id)?, &model)
             }
+            SidebarList::Minimized(_) => return None,
         };
-        let bounds = self
-            .session_preview
-            .as_ref()?
-            .spots
-            .iter()
-            .find(|(key, _)| key == id)?
-            .1;
-        let delta = moving.at - moving.start;
         let chip = div()
-            .absolute()
-            .left(bounds.left() + delta.x)
-            .top(bounds.top() + delta.y)
-            .w(bounds.size.width)
             .px(px(10.))
             .py(px(5.))
             .rounded(theme.radius_small())
@@ -1118,8 +1189,21 @@ impl Workspace {
             .text_ellipsis()
             .whitespace_nowrap()
             .child(label);
+        self.under_pointer(id, moving, chip)
+    }
+
+    /// `row`, as wide as `id` was in its list, moved from there as far as the pointer has.
+    fn under_pointer(&self, id: &str, moving: &Moving, row: Div) -> Option<AnyElement> {
+        let spots = &self.session_preview.as_ref()?.spots;
+        let bounds = spots.iter().find(|(key, _)| key == id)?.1;
+        let delta = moving.at - moving.start;
+        let row = row
+            .absolute()
+            .left(bounds.left() + delta.x)
+            .top(bounds.top() + delta.y)
+            .w(bounds.size.width);
         Some(
-            deferred(div().absolute().top_0().left_0().size_full().child(chip))
+            deferred(div().absolute().top_0().left_0().size_full().child(row))
                 .with_priority(3)
                 .into_any_element(),
         )
