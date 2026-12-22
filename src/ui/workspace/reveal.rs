@@ -61,6 +61,10 @@ pub struct Reveal {
     pub until: Option<Instant>,
     /// How strongly the edge's swell should glow, from the pointer's nearness, 0 to 1.
     pub glow: f32,
+    /// The glow has gone while the pointer is on a pane's header, for the sidebar's edge and
+    /// for the panes' top.
+    glow_yields: bool,
+    pub strip_glow_yields: bool,
     /// Where along the edge the glow was last aimed.
     pub glow_along: f32,
     /// The glow's motion as it chases those.
@@ -129,6 +133,7 @@ impl Workspace {
         sliding_in
             || self.host_filter_open
             || self.moving.is_some()
+            || self.sidebar_resizing.is_some()
             || self.context_menu.is_some()
             || (self.settings.interface.sidebar_filter && !self.filter.query.trim().is_empty())
             || self
@@ -183,16 +188,26 @@ impl Workspace {
         }
         let reach = interface.reveal_distance.max(1.);
         let distance = self.edge_distance(at);
+        let glow = glow_at(distance, reach, interface.glow_distance);
+        // Going for a pane's header, the glow dissipates as it does under the sidebar.
         let on_header = self.pointer_near_header(interface.sidebar_edge, at);
-        if distance <= reach && !on_header {
+        if on_header != self.reveal.glow_yields {
+            self.reveal.glow_yields = on_header;
+            self.reveal.glow = 0.;
+            if on_header {
+                self.reveal.edge_glow.dissipate();
+            } else {
+                self.reveal.edge_glow.restore();
+            }
+            cx.notify();
+        }
+        if on_header {
+            return;
+        }
+        if distance <= reach {
             self.set_floating(true, cx);
             return;
         }
-        let glow = if on_header {
-            0.
-        } else {
-            glow_at(distance, reach, interface.glow_distance)
-        };
         let along = self.edge_along(at);
         let followed = glow > 0. && (along - self.reveal.glow_along).abs() >= GLOW_STEP;
         if glow != self.reveal.glow || followed {
@@ -362,6 +377,7 @@ impl Workspace {
         content: AnyElement,
         width: f32,
         bar_height: f32,
+        window: &Window,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -419,7 +435,8 @@ impl Workspace {
             })
             .children(blur)
             .child(shadow)
-            .child(panel);
+            .child(panel)
+            .children(self.render_floating_edge(edge, radius, window, theme, cx));
         let Some(slide) = self.reveal.slide.filter(Slide::running) else {
             return panel.into_any_element();
         };

@@ -492,6 +492,25 @@ fn pane_headers_keep_the_pointer_from_a_hover_sidebar() {
             assert!(!revealed(&mut h), "{edge:?} at {x}");
             assert_eq!(h.workspace(|ws| ws.sidebar_glow()), 0., "{edge:?} at {x}");
         }
+        // Coming from the edge below, its glow goes too, slowly, rather than staying. A header
+        // shown on hover keeps the pointer from the panes, but not from this.
+        settings(&mut h, |s| s.interface.pane_headers = PaneHeaders::Hover);
+        let near = if edge == SidebarEdge::Left {
+            45.
+        } else {
+            WIDTH - 45.
+        };
+        pointer(&mut h, near, y + 40.);
+        frames(&mut h, 400);
+        assert!(h.workspace(|ws| ws.sidebar_swell()) > 0.2, "{edge:?}");
+        pointer(&mut h, near, y);
+        frames(&mut h, 48);
+        pointer(&mut h, near, y - 1.);
+        assert_eq!(h.workspace(|ws| ws.sidebar_glow()), 0., "{edge:?}");
+        frames(&mut h, 1500);
+        let swell = h.workspace(|ws| ws.sidebar_swell());
+        assert!(swell < 0.01, "{edge:?}: {swell}");
+        settings(&mut h, |s| s.interface.pane_headers = PaneHeaders::Always);
         // Further down, the edge glows and then brings the sidebar in as ever.
         let inward = if edge == SidebarEdge::Left { 58. } else { -58. };
         pointer(&mut h, at_edge + inward, y + 60.);

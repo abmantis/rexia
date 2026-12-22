@@ -111,12 +111,25 @@ impl Workspace {
         }
         let near = f32::from(at.y - area.top());
         let on_header = self.pointer_near_header(SidebarEdge::Top, at);
-        if across && (0. ..=reach).contains(&near) && !on_header {
+        if on_header != self.reveal.strip_glow_yields {
+            self.reveal.strip_glow_yields = on_header;
+            self.reveal.strip_glow = 0.;
+            if on_header {
+                self.reveal.strip_edge_glow.dissipate();
+            } else {
+                self.reveal.strip_edge_glow.restore();
+            }
+            cx.notify();
+        }
+        if on_header {
+            return;
+        }
+        if across && (0. ..=reach).contains(&near) {
             self.set_strip(true, cx);
             return;
         }
         // Nearing the top, it glows there first, gathered where the pointer is.
-        let glow = if across && near >= 0. && !on_header {
+        let glow = if across && near >= 0. {
             glow_at(near, reach, interface.glow_distance)
         } else {
             0.

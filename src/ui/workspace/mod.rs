@@ -31,6 +31,7 @@ mod preferences;
 mod presentation;
 pub mod quick_look;
 pub mod remote;
+mod resize_glow;
 mod reveal;
 mod script_prompt;
 mod segmented;
@@ -85,6 +86,7 @@ use gpui::{
 };
 pub use overlay::{Confirm, ListKind, RenameTarget};
 pub use preferences::Section as SettingsSection;
+use resize_glow::Grip;
 use status_motion::{StatusClock, StatusMotion};
 
 /// Settings that apply to the whole process: the startup command, generated titles and
@@ -320,8 +322,8 @@ pub struct Workspace {
     sessions_scroll: gpui::ScrollHandle,
     /// The minimized windows' chips the pointer has been over, by layer.
     chip_hovers: HashMap<String, motion::HoverFade>,
-    /// The floating windows whose edges the pointer has been on, by layer.
-    layer_hovers: HashMap<String, layer_resize::LayerHover>,
+    /// The resizable edges the pointer has been on.
+    grip_hovers: HashMap<resize_glow::Grip, resize_glow::GripHover>,
     /// A floating window's bounds on their way to the server.
     pending_bounds: Option<layer_resize::PendingBounds>,
     sidebar_scroll_target: Option<String>,
@@ -581,7 +583,7 @@ impl Workspace {
             host_drag: None,
             sessions_scroll: gpui::ScrollHandle::new(),
             chip_hovers: HashMap::new(),
-            layer_hovers: HashMap::new(),
+            grip_hovers: HashMap::new(),
             pending_bounds: None,
             sidebar_scroll_target: None,
             sidebar_scroll_pending: false,
@@ -1258,9 +1260,8 @@ impl Workspace {
     }
 
     fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.track_pointer(event.position, cx);
         let pressed = event.pressed_button == Some(MouseButton::Left);
-        if self.sidebar_resize_moved(event.position.x, pressed, cx) {
+        if self.sidebar_resize_moved(event.position, pressed, cx) {
             return;
         }
         if self.moving.is_some() {
@@ -1293,6 +1294,7 @@ impl Workspace {
                     (fy - rect.y) / rect.h.max(1e-6)
                 };
                 divider.ratio = autobalance::snapped(ratio).clamp(limits.0, limits.1);
+                glowing = Some(Grip::divider(divider));
                 // Floating splits preview locally; tiled splits follow the server.
                 if let Some(sent) = sent
                     && sent.elapsed() > Duration::from_millis(50)
@@ -1312,7 +1314,7 @@ impl Workspace {
                 let (dx, dy) = (fx - sx, fy - sy);
                 if let Some(resize) = resize {
                     *bounds = resize.apply(*origin, dx, dy);
-                    glowing = Some(layer_id.clone());
+                    glowing = Some(Grip::Layer(layer_id.clone()));
                 } else {
                     bounds.x = (origin.x + dx).clamp(0., 1. - origin.w);
                     bounds.y = (origin.y + dy).clamp(0., 1. - origin.h);
@@ -1323,8 +1325,8 @@ impl Workspace {
         if let Some((method, payload)) = send {
             self.call(method, payload);
         }
-        if let Some(layer) = glowing {
-            self.move_layer_glow(&layer, event.position);
+        if let Some(grip) = glowing {
+            self.move_glow(&grip, event.position);
         }
         cx.notify();
     }
@@ -1344,6 +1346,7 @@ impl Workspace {
                 original_ratio,
                 ..
             }) => {
+                self.grip_released(&Grip::divider(&divider), cx);
                 if sent.is_some() || (divider.ratio - original_ratio).abs() > 1e-6 {
                     self.pin_split(divider.split_id.clone());
                     let (method, payload) = resize_pane(&session, &divider);
@@ -1359,7 +1362,7 @@ impl Workspace {
                 ..
             }) => {
                 if resize.is_some() {
-                    self.layer_released(&layer_id, cx);
+                    self.grip_released(&Grip::Layer(layer_id.clone()), cx);
                 }
                 if bounds != origin {
                     self.set_layer_bounds(&session, layer_id, bounds, cx);
@@ -1370,9 +1373,14 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A drag keeps receiving input when the pointer leaves its handle or crosses an occluding pane.
+    /// The pointer wherever it is in the window: for the edges it nears, and for a drag, which
+    /// keeps receiving input when it leaves its handle or crosses an occluding pane.
     fn drag_input(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let moved = cx.listener(|ws, event: &MouseMoveEvent, window, cx| {
+            // Also over what keeps the pointer from the panes, such as a floating header.
+            if ws.overlay.is_none() {
+                ws.track_pointer(event.position, cx);
+            }
             if ws.drag_input_active() {
                 ws.on_mouse_move(event, window, cx);
             }
@@ -1460,6 +1468,7 @@ impl Workspace {
         let zoomed = window.zoomed_block_id.is_some();
         let mut panes = window.panes();
         self.settle_layers(&window);
+        self.keep_grips(&window);
         let floating_layouts: HashMap<_, _> = window
             .layers
             .iter()
@@ -1518,6 +1527,7 @@ impl Workspace {
                                 &session,
                                 divider.clone(),
                                 Some(*limits),
+                                gpui_window,
                                 theme,
                                 cx,
                             ));
@@ -1538,7 +1548,8 @@ impl Workspace {
                     }
                 } else if let Some(dividers) = tiled_dividers.take() {
                     for divider in dividers {
-                        area = area.child(ws.divider(&session, divider, None, theme, cx));
+                        area =
+                            area.child(ws.divider(&session, divider, None, gpui_window, theme, cx));
                     }
                 }
                 area
@@ -1810,7 +1821,7 @@ impl Workspace {
             area = area.children(self.render_moving_highlight(gap, theme));
         }
         if let Some(Drag::Divider { divider, .. }) = &self.drag {
-            area = area.child(divider_guide(divider, theme));
+            area = area.children(self.divider_glow(divider, gpui_window, theme, cx));
         }
         area = area.children(self.render_minimized(&window, model, gpui_window, theme, cx));
         (area.into_any_element(), shared_actions)
@@ -2235,16 +2246,23 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// The space between two panes, which drags to resize them.
+    #[allow(clippy::too_many_arguments)]
     fn divider(
         &self,
         session: &str,
         divider: view::Divider,
         floating: Option<floating_layout::Limits>,
+        window: &Window,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let rect = divider.rect;
-        let horizontal = divider.horizontal;
+        let grip = Grip::divider(&divider);
+        // While it's dragged, the glow is where it will land instead.
+        let dragged = matches!(&self.drag, Some(Drag::Divider { divider, .. }) if Grip::divider(divider) == grip);
+        let glow = (!dragged)
+            .then(|| self.divider_glow(&divider, window, theme, cx))
+            .flatten();
         let id = SharedString::from(format!(
             "divider-{}-{}",
             divider.before_block, divider.after_block
@@ -2254,7 +2272,24 @@ impl Workspace {
         let handle = div()
             .id(id)
             .absolute()
-            .hover(|d| d.bg(theme.overlay(0.12)))
+            .map(|d| {
+                let (rect, at) = (divider.rect, divider_at(&divider));
+                if divider.horizontal {
+                    d.left(relative(at))
+                        .ml(px(-4.))
+                        .w(px(8.))
+                        .top(relative(rect.y as f32))
+                        .h(relative(rect.h as f32))
+                        .cursor_col_resize()
+                } else {
+                    d.top(relative(at))
+                        .mt(px(-4.))
+                        .h(px(8.))
+                        .left(relative(rect.x as f32))
+                        .w(relative(rect.w as f32))
+                        .cursor_row_resize()
+                }
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |ws, _, _, cx| {
@@ -2269,27 +2304,54 @@ impl Workspace {
                     cx.notify();
                 }),
             );
-        let handle = if horizontal {
-            let x = rect.x + rect.w * ratio;
-            handle
-                .left(relative(x as f32))
-                .ml(px(-4.))
-                .w(px(8.))
-                .top(relative(rect.y as f32))
-                .h(relative(rect.h as f32))
-                .cursor_col_resize()
-        } else {
-            let y = rect.y + rect.h * ratio;
-            handle
-                .top(relative(y as f32))
-                .mt(px(-4.))
-                .h(px(8.))
-                .left(relative(rect.x as f32))
-                .w(relative(rect.w as f32))
-                .cursor_row_resize()
-        };
-        handle.into_any_element()
+        let handle = self.glowing_handle(handle, grip, Default::default(), cx);
+        div()
+            .absolute()
+            .inset_0()
+            .children(glow)
+            .child(handle)
+            .into_any_element()
     }
+
+    /// The glow on `divider`, down the middle of the space between its panes.
+    fn divider_glow(
+        &self,
+        divider: &view::Divider,
+        window: &Window,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let glow = self.resize_glow(&Grip::divider(divider), px(0.), window, theme, cx)?;
+        let (rect, at) = (divider.rect, relative(divider_at(divider)));
+        let gap = px(self.pane_gap());
+        let line = div().absolute().map(|d| {
+            if divider.horizontal {
+                d.left(at)
+                    .w(px(0.))
+                    .top(relative(rect.y as f32))
+                    .h(relative(rect.h as f32))
+                    .py(gap)
+            } else {
+                d.top(at)
+                    .h(px(0.))
+                    .left(relative(rect.x as f32))
+                    .w(relative(rect.w as f32))
+                    .px(gap)
+            }
+        });
+        Some(line.child(glow.size_full()).into_any_element())
+    }
+}
+
+/// Where a divider is across the pane area, as a fraction of it.
+fn divider_at(divider: &view::Divider) -> f32 {
+    let rect = divider.rect;
+    let at = if divider.horizontal {
+        rect.x + rect.w * divider.ratio
+    } else {
+        rect.y + rect.h * divider.ratio
+    };
+    at as f32
 }
 
 /// The edge a pane card draws: Noctalia's card border, or with comfortable spacing a hairline
@@ -2407,29 +2469,6 @@ impl HeaderSpacing {
             gap: take(1., Self::FULL.gap),
             title: take(2., Self::FULL.title),
         }
-    }
-}
-
-/// A line where a dragged divider will land.
-fn divider_guide(divider: &view::Divider, theme: &Theme) -> AnyElement {
-    let rect = divider.rect;
-    let line = div().absolute().bg(theme.primary);
-    if divider.horizontal {
-        let x = rect.x + rect.w * divider.ratio;
-        line.left(relative(x as f32))
-            .ml(px(-1.))
-            .w(px(2.))
-            .top(relative(rect.y as f32))
-            .h(relative(rect.h as f32))
-            .into_any_element()
-    } else {
-        let y = rect.y + rect.h * divider.ratio;
-        line.top(relative(y as f32))
-            .mt(px(-1.))
-            .h(px(2.))
-            .left(relative(rect.x as f32))
-            .w(relative(rect.w as f32))
-            .into_any_element()
     }
 }
 
@@ -2915,7 +2954,7 @@ impl Render for Workspace {
         // The side sidebar's edge goes over both sides of the seam, drawn after the panes so
         // its pane side can be grabbed too. Not while the sidebar slides.
         let resize = (docked.is_some() && slide.is_none() && !horizontal)
-            .then(|| self.render_sidebar_edge(edge, sidebar_width, cx));
+            .then(|| self.render_sidebar_edge(edge, sidebar_width, window, &theme, cx));
         let body = match docked {
             Some(side) if matches!(edge, SidebarEdge::Right | SidebarEdge::Bottom) => {
                 row.child(panes).child(side)
@@ -2926,7 +2965,7 @@ impl Render for Workspace {
         .children(resize);
         let glow = self.render_sidebar_glow(&theme, window, cx);
         let floating = floating.map(|content| {
-            self.render_floating_sidebar(content, sidebar_width, bar_height, &theme, cx)
+            self.render_floating_sidebar(content, sidebar_width, bar_height, window, &theme, cx)
         });
         if self.notice.is_none() {
             self.notice_area = None;

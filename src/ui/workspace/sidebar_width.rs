@@ -1,10 +1,14 @@
 //! The sidebar's width: drag its inner edge to resize it, and the width is remembered.
-//! Double-clicking the edge puts it back to the default.
-use super::Workspace;
-use crate::settings::SidebarEdge;
+//! Double-clicking the edge puts it back to the default. The edge glows as it's resized,
+//! whether the sidebar is docked beside the panes or floats over them.
+use super::{
+    Workspace,
+    resize_glow::{Grip, Sides, sides},
+};
+use crate::{settings::SidebarEdge, ui::theme::Theme};
 use gpui::{
-    AnyElement, Context, CursorStyle, IntoElement, MouseButton, MouseDownEvent, Pixels, Styled,
-    div, prelude::*, px,
+    AnyElement, Context, CursorStyle, Div, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
+    Stateful, Styled, Window, div, prelude::*, px,
 };
 
 pub const DEFAULT: f32 = 260.;
@@ -27,40 +31,68 @@ impl Workspace {
             .clamp(MIN, MAX)
     }
 
-    /// The handle on the sidebar's edge beside the panes: 8 pixels across the border, with
-    /// a line in the accent color under the pointer and while it's dragged.
+    /// The handle on a docked sidebar's edge, `width` from the window's: 8 pixels across the
+    /// seam with the panes, which glows down the middle.
     pub(super) fn render_sidebar_edge(
         &self,
         edge: SidebarEdge,
         width: f32,
+        window: &Window,
+        theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.global::<crate::ui::theme::Theme>().clone();
-        let right_side = edge == SidebarEdge::Right;
+        let glow = self.resize_glow(&Grip::Sidebar, px(0.), window, theme, cx);
         let at = px(width - HALF);
-        let dragging = self.sidebar_resizing.is_some();
-        div()
-            .id("sidebar-edge")
-            .group("sidebar-edge")
-            .absolute()
+        self.sidebar_handle(Sides::default(), cx)
             .top_0()
             .bottom_0()
+            .map(|d| match edge {
+                SidebarEdge::Right => d.right(at),
+                _ => d.left(at),
+            })
+            .children(glow.map(|glow| glow.absolute().top_0().bottom_0().left(px(HALF)).w(px(0.))))
+            .into_any_element()
+    }
+
+    /// The handle on a floating sidebar's inner edge, and the glow around its border. They're
+    /// placed against the sidebar's own bounds, rounded by `radius`.
+    pub(super) fn render_floating_edge(
+        &self,
+        edge: SidebarEdge,
+        radius: Pixels,
+        window: &Window,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        if edge.horizontal() {
+            return Vec::new();
+        }
+        let on_left = edge == SidebarEdge::Right;
+        let handle = self
+            .sidebar_handle(sides(on_left, !on_left, false, false), cx)
+            .occlude()
+            .top(radius)
+            .bottom(radius)
+            .map(|d| {
+                if on_left {
+                    d.left(px(-HALF))
+                } else {
+                    d.right(px(-HALF))
+                }
+            });
+        self.resize_glow(&Grip::Sidebar, radius, window, theme, cx)
+            .map(|glow| glow.absolute().inset_0().into_any_element())
+            .into_iter()
+            .chain([handle.into_any_element()])
+            .collect()
+    }
+
+    fn sidebar_handle(&self, sides: Sides, cx: &mut Context<Self>) -> Stateful<Div> {
+        let handle = div()
+            .id("sidebar-edge")
+            .absolute()
             .w(px(HALF * 2.))
-            .when(right_side, |d| d.right(at))
-            .when(!right_side, |d| d.left(at))
-            .flex()
-            .justify_center()
             .cursor(CursorStyle::ResizeLeftRight)
-            .child(
-                div()
-                    .w(px(2.))
-                    .h_full()
-                    .when(!dragging, |d| {
-                        d.invisible()
-                            .group_hover("sidebar-edge", |d| d.visible().bg(theme.primary))
-                    })
-                    .when(dragging, |d| d.bg(theme.primary)),
-            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|ws, event: &MouseDownEvent, _, cx| {
@@ -77,14 +109,14 @@ impl Workspace {
                     });
                     cx.notify();
                 }),
-            )
-            .into_any_element()
+            );
+        self.glowing_handle(handle, Grip::Sidebar, sides, cx)
     }
 
     /// Follow the pointer while the edge is held; `true` when this move was the resize.
     pub(super) fn sidebar_resize_moved(
         &mut self,
-        x: Pixels,
+        at: Point<Pixels>,
         pressed: bool,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -96,13 +128,14 @@ impl Workspace {
             return true;
         }
         // On the right, the edge is on the sidebar's left: dragging left widens it.
-        let moved = f32::from(x - resizing.start);
+        let moved = f32::from(at.x - resizing.start);
         let moved = if self.settings.interface.sidebar_edge == SidebarEdge::Right {
             -moved
         } else {
             moved
         };
         self.sidebar_drag_width = Some((resizing.width + moved).clamp(MIN, MAX).round());
+        self.move_glow(&Grip::Sidebar, at);
         cx.notify();
         true
     }
@@ -112,6 +145,7 @@ impl Workspace {
         if self.sidebar_resizing.take().is_none() {
             return false;
         }
+        self.grip_released(&Grip::Sidebar, cx);
         if let Some(width) = self.sidebar_drag_width.take() {
             self.update_settings(|s| s.interface.sidebar_width = width, cx);
         }

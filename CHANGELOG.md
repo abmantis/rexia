@@ -9,14 +9,17 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A floating sidebar resizes by its inner edge, as a docked one does.
 - Resize a floating window by dragging any edge or corner. With the pointer on one, the
   border near it glows, fading with distance, and the cursor shows which way the
   window resizes.
 
 ### Changed
 
+- The space between panes and the sidebar's edge glow beside the pointer as you resize
+  them, like a floating window's border.
 - With the pointer on or beside a pane header's title or buttons, a sidebar or tab strip
-  shown on hover stays away, and its edge doesn't glow.
+  shown on hover stays away, and its edge's glow fades.
 - A floating sidebar casts a deeper, softer shadow, which no longer darkens a translucent
   one from behind.
 - A minimized floating window's chip shows its program's icon and status. On hover

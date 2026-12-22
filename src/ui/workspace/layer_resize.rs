@@ -1,51 +1,26 @@
 //! Resizing floating windows by their edges and corners. With the pointer on one, the
 //! border near it lights up with a bloom around it, fading along the border with distance
 //! and following the pointer, whose cursor shows which way the window resizes.
-use super::{Drag, Workspace, floating_layout, motion::HoverFade};
+use super::{
+    Drag, Workspace, floating_layout,
+    resize_glow::{CORNER, Grip, Sides, sides},
+};
 use crate::{
     rex::view::{self, Rect},
     ui::theme::Theme,
 };
 use gpui::{
-    AnyElement, Bounds, Context, CursorStyle, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, SharedString, Window, canvas, div, point, prelude::*, px,
-    relative,
+    AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, Window, div,
+    prelude::*, px, relative,
 };
 use std::time::{Duration, Instant};
 
 /// How thick a window's edges are to the pointer, half of it outside the window.
 const GRIP: f32 = 10.;
-/// How far along each edge a corner reaches.
-const CORNER: f32 = 16.;
 /// The least height a pane keeps: its header and a few lines.
 const MIN_PANE_HEIGHT: f32 = 110.;
 /// How long to show new bounds while waiting for the server to take them.
 const PENDING: Duration = Duration::from_secs(1);
-
-/// How far the light on the border reaches to either side.
-const BLOOM: f32 = 30.;
-/// How far from the pointer the light has mostly faded, and the most that is of the
-/// window's size, which keeps the opposite edge of a small one dark.
-const SPREAD: f32 = 120.;
-const SPREAD_SHARE: f32 = 0.28;
-
-/// The edges a handle moves: one, or two at a corner.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Sides {
-    left: bool,
-    right: bool,
-    top: bool,
-    bottom: bool,
-}
-
-const fn sides(left: bool, right: bool, top: bool, bottom: bool) -> Sides {
-    Sides {
-        left,
-        right,
-        top,
-        bottom,
-    }
-}
 
 const HANDLES: [(&str, Sides); 8] = [
     ("left", sides(true, false, false, false)),
@@ -57,36 +32,6 @@ const HANDLES: [(&str, Sides); 8] = [
     ("bottom-left", sides(true, false, false, true)),
     ("bottom-right", sides(false, true, false, true)),
 ];
-
-impl Sides {
-    fn cursor(self) -> CursorStyle {
-        match (self.left || self.right, self.top || self.bottom) {
-            (true, false) => CursorStyle::ResizeLeftRight,
-            (false, _) => CursorStyle::ResizeUpDown,
-            _ if self.left == self.top => CursorStyle::ResizeUpLeftDownRight,
-            _ => CursorStyle::ResizeUpRightDownLeft,
-        }
-    }
-
-    /// The point on the border at `bounds` that's nearest `at`, which can have been dragged
-    /// away from it.
-    fn nearest(self, bounds: Bounds<Pixels>, at: Point<Pixels>) -> Point<Pixels> {
-        let axis = |at: Pixels, start: Pixels, end: Pixels, low: bool, high: bool| {
-            let reach = px(CORNER);
-            if low {
-                at.clamp(start, start + reach)
-            } else if high {
-                at.clamp(end - reach, end)
-            } else {
-                at.clamp(start, end)
-            }
-        };
-        point(
-            axis(at.x, bounds.left(), bounds.right(), self.left, self.right),
-            axis(at.y, bounds.top(), bounds.bottom(), self.top, self.bottom),
-        )
-    }
-}
 
 /// A resize under way: the edges it moves and the least width and height it leaves.
 #[derive(Clone, Copy, Debug)]
@@ -132,17 +77,6 @@ impl Resize {
     }
 }
 
-/// The handle under the pointer, and the glow it brings up.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct LayerHover {
-    on: Option<Sides>,
-    /// The handle the glow is on, which outlasts the pointer's stay as it fades.
-    lit: Sides,
-    /// Where the pointer last was on it.
-    at: Point<Pixels>,
-    fade: HoverFade,
-}
-
 /// Bounds the server was asked for and hasn't shown yet.
 pub(super) struct PendingBounds {
     pub layer: String,
@@ -157,27 +91,6 @@ fn near(a: Rect, b: Rect) -> bool {
 }
 
 impl Workspace {
-    fn resizing(&self, layer: &str) -> bool {
-        matches!(&self.drag, Some(Drag::Layer { layer_id, resize: Some(_), .. }) if layer_id == layer)
-    }
-
-    /// The resize cursor to keep while a window is resized, whatever the pointer passes over.
-    pub(super) fn resize_cursor(&self) -> Option<impl IntoElement + use<>> {
-        let Some(Drag::Layer {
-            resize: Some(resize),
-            ..
-        }) = &self.drag
-        else {
-            return None;
-        };
-        let style = resize.sides.cursor();
-        let cursor = canvas(
-            |_, _, _| (),
-            move |_, _, window, _| window.set_window_cursor_style(style),
-        );
-        Some(cursor.absolute())
-    }
-
     /// Ask the server to move or resize a floating window, showing it there meanwhile.
     pub(super) fn set_layer_bounds(
         &mut self,
@@ -205,8 +118,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Drop pending bounds the server has taken, or didn't in time, and the glow of windows
-    /// that have gone.
+    /// Drop pending bounds the server has taken, or didn't in time.
     pub(super) fn settle_layers(&mut self, tab: &view::Window) {
         let layer = |id: &str| {
             tab.layers
@@ -217,9 +129,6 @@ impl Workspace {
             pending.since.elapsed() >= PENDING
                 || layer(&pending.layer).is_none_or(|layer| near(layer.rect(), pending.bounds))
         });
-        self.layer_hovers.retain(|id, _| {
-            layer(id).is_some_and(|layer| layer.state.as_deref() != Some("minimized"))
-        });
     }
 
     /// The least size of `layer`, as fractions of the pane area.
@@ -229,48 +138,6 @@ impl Workspace {
         let area = f64::from(f32::from(self.area.size.height)).max(1.);
         let height = f64::from(MIN_PANE_HEIGHT) * rows / area;
         ((width * columns).clamp(0.05, 1.), height.min(1.))
-    }
-
-    /// The pointer came onto the handle `on` of `layer`, or left its handles, at `at`.
-    fn layer_hovered(
-        &mut self,
-        layer: &str,
-        on: Option<Sides>,
-        at: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let hover = self.layer_hovers.get(layer).copied();
-        // While it's being resized, the glow stays wherever the pointer gets to.
-        let over = on.is_some() || self.resizing(layer);
-        let fade = match hover {
-            Some(hover) if hover.fade.over == over => hover.fade,
-            _ => HoverFade {
-                over,
-                from: self.hover_level(hover.map(|h| h.fade), cx).0,
-                started: Instant::now(),
-            },
-        };
-        let (lit, at) = match (on, hover) {
-            (None, Some(hover)) => (hover.lit, hover.at),
-            _ => (on.unwrap_or_default(), at),
-        };
-        self.layer_hovers
-            .insert(layer.to_owned(), LayerHover { on, lit, at, fade });
-        cx.notify();
-    }
-
-    /// The pointer moved along a handle of `layer`, or is dragging one.
-    pub(super) fn move_layer_glow(&mut self, layer: &str, at: Point<Pixels>) {
-        if let Some(hover) = self.layer_hovers.get_mut(layer) {
-            hover.at = at;
-        }
-    }
-
-    /// A resize ended: the glow goes too, unless the pointer is still on a handle.
-    pub(super) fn layer_released(&mut self, layer: &str, cx: &mut Context<Self>) {
-        if let Some(hover) = self.layer_hovers.get(layer) {
-            self.layer_hovered(layer, hover.on, hover.at, cx);
-        }
     }
 
     /// The handles around a floating window drawn at `rect`, and its glow.
@@ -286,47 +153,27 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let id = layer.layer_id.clone()?;
-        let hover = self.layer_hovers.get(&id).copied();
-        let (level, moving) = self.hover_level(hover.map(|hover| hover.fade), cx);
-        if moving {
-            window.request_animation_frame();
-        }
+        let grip = Grip::Layer(id.clone());
         // The window's edge is half a gap inside its slot.
         let edge = gap / 2.;
-        let glow = hover.filter(|_| level > 0.).map(|hover| {
-            let (color, radius) = (theme.primary, theme.radius());
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| {
-                    let center = hover.lit.nearest(bounds, hover.at);
-                    let spread = bounds
-                        .size
-                        .map(|length| (length * SPREAD_SHARE).clamp(px(BLOOM), px(SPREAD)));
-                    window.paint_quad(gpui_wgpu::edge_glow(
-                        bounds,
-                        radius,
-                        center,
-                        spread,
-                        px(BLOOM),
-                        color.opacity(level),
-                    ));
-                },
-            )
-            .absolute()
-            .top(px(edge))
-            .right(px(edge))
-            .bottom(px(edge))
-            .left(px(edge))
-        });
+        let glow = self
+            .resize_glow(&grip, theme.radius(), window, theme, cx)
+            .map(|glow| {
+                glow.absolute()
+                    .top(px(edge))
+                    .right(px(edge))
+                    .bottom(px(edge))
+                    .left(px(edge))
+            });
         let least = self.layer_least(layer, theme);
         let handles = HANDLES.map(|(name, sides)| {
             let start = px(edge - GRIP / 2.);
             let along = start + px(CORNER);
             let corner = (sides.left || sides.right) && (sides.top || sides.bottom);
             let thickness = px(if corner { CORNER } else { GRIP });
-            let (hovered, passed, pressed) = (id.clone(), id.clone(), id.clone());
+            let pressed = id.clone();
             let session = session.to_owned();
-            div()
+            let handle = div()
                 .id(SharedString::from(format!("resize-{name}-{id}")))
                 .absolute()
                 .map(|d| match (sides.left, sides.right) {
@@ -340,21 +187,8 @@ impl Workspace {
                     _ => d.top(along).bottom(along),
                 })
                 .cursor(sides.cursor())
-                .block_mouse_except_scroll()
-                .on_hover(cx.listener(move |ws, over: &bool, window, cx| {
-                    let at = window.mouse_position();
-                    let on = ws.layer_hovers.get(&hovered).and_then(|hover| hover.on);
-                    // Moving to the next handle, this one may hear last that it was left.
-                    if *over {
-                        ws.layer_hovered(&hovered, Some(sides), at, cx);
-                    } else if on == Some(sides) {
-                        ws.layer_hovered(&hovered, None, at, cx);
-                    }
-                }))
-                .on_mouse_move(cx.listener(move |ws, event: &MouseMoveEvent, _, cx| {
-                    ws.move_layer_glow(&passed, event.position);
-                    cx.notify();
-                }))
+                .block_mouse_except_scroll();
+            self.glowing_handle(handle, grip.clone(), sides, cx)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
@@ -387,6 +221,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::CursorStyle;
 
     const FROM: Rect = Rect {
         x: 0.2,
@@ -421,17 +256,6 @@ mod tests {
         let corner = sides(false, true, false, true);
         assert_near(resize(corner, 9., 9.), 0.2, 0.2, 0.8, 0.8);
         assert_near(resize(corner, -9., -9.), 0.2, 0.2, 0.1, 0.2);
-    }
-
-    #[test]
-    fn the_glow_stays_on_the_edge_being_dragged() {
-        let bounds = Bounds::from_corners(point(px(0.), px(0.)), point(px(200.), px(100.)));
-        let right = sides(false, true, false, false);
-        let nearest = right.nearest(bounds, point(px(20.), px(60.)));
-        assert_eq!(nearest, point(px(200. - CORNER), px(60.)));
-        let corner = sides(true, false, true, false);
-        let nearest = corner.nearest(bounds, point(px(-50.), px(5.)));
-        assert_eq!(nearest, point(px(0.), px(5.)));
     }
 
     #[test]

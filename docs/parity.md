@@ -275,7 +275,8 @@ Working:
   closes while the pane moves. Minimized windows' chips reorder like
   the sidebar's rows, which is the windows' stacking order on the server. Floating
   windows resize by their edges and corners, with a glow on the border that follows the
-  pointer and fades away from it. Ctrl-click still opens a link, on release over the same cell, so a
+  pointer and fades away from it, as do the space between panes and the sidebar's edge,
+  docked or floating. Ctrl-click still opens a link, on release over the same cell, so a
   Ctrl-drag that starts on one doesn't open it.
 
 - Mute Tab: right-clicking a tab in the sidebar opens its menu (Rename
