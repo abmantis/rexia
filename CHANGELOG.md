@@ -15,6 +15,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- With the pointer on or beside a pane header's title or buttons, a sidebar or tab strip
+  shown on hover stays away, and its edge doesn't glow.
 - A floating sidebar casts a deeper, softer shadow, which no longer darkens a translucent
   one from behind.
 - A minimized floating window's chip shows its program's icon and status. On hover

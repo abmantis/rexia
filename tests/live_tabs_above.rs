@@ -314,7 +314,14 @@ fn sessions_in_the_sidebar_and_their_tabs_above_the_panes() {
     assert_eq!(shown(&mut h), (false, false));
     pointer(&mut h, point(px(60.), px(60.)));
     frames(&mut h, 300);
-    pointer(&mut h, point(px(60.), px(10.)));
+    // Not on the pane header there, but above it.
+    pointer(&mut h, point(px(60.), px(20.)));
+    assert_eq!(
+        shown(&mut h),
+        (false, false),
+        "the header's title is left alone"
+    );
+    pointer(&mut h, point(px(60.), px(4.)));
     assert_eq!(
         shown(&mut h),
         (false, true),

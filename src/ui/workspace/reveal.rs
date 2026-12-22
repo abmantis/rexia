@@ -183,11 +183,16 @@ impl Workspace {
         }
         let reach = interface.reveal_distance.max(1.);
         let distance = self.edge_distance(at);
-        if distance <= reach {
+        let on_header = self.pointer_near_header(interface.sidebar_edge, at);
+        if distance <= reach && !on_header {
             self.set_floating(true, cx);
             return;
         }
-        let glow = glow_at(distance, reach, interface.glow_distance);
+        let glow = if on_header {
+            0.
+        } else {
+            glow_at(distance, reach, interface.glow_distance)
+        };
         let along = self.edge_along(at);
         let followed = glow > 0. && (along - self.reveal.glow_along).abs() >= GLOW_STEP;
         if glow != self.reveal.glow || followed {

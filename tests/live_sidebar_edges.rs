@@ -455,3 +455,53 @@ fn a_floating_sidebar_covers_the_border_of_the_pane_under_it() {
     }
     drop(sessions);
 }
+
+#[test]
+fn pane_headers_keep_the_pointer_from_a_hover_sidebar() {
+    let Some(address) = common::server() else {
+        return;
+    };
+    let control = common::connect(&address);
+    let sessions = Sessions::create(&control, "rexia-sidebar-header");
+    let mut h = Harness::open(&address, &sessions.ids[0], WIDTH, HEIGHT);
+    let block = h.wait("the pane", |m| {
+        m.view()?.active_window()?.focused_block_id.clone()
+    });
+    for (edge, island) in [
+        (SidebarEdge::Left, "header"),
+        (SidebarEdge::Right, "header-buttons"),
+    ] {
+        settings(&mut h, move |s| {
+            s.interface.sidebar_edge = edge;
+            s.interface.sidebar_behavior = SidebarBehavior::Hover;
+            s.interface.reveal_distance = 24.;
+        });
+        pointer(&mut h, 600., 400.);
+        frames(&mut h, 600);
+        let key = format!("{island}:{block}");
+        let island = h.wait_ui(&key, |ws| ws.element_bounds(&key));
+        // On the island, and between it and the window's edge.
+        let at_edge = if edge == SidebarEdge::Left {
+            2.
+        } else {
+            WIDTH - 2.
+        };
+        let y = f32::from(island.center().y);
+        for x in [f32::from(island.center().x), at_edge] {
+            pointer(&mut h, x, y);
+            assert!(!revealed(&mut h), "{edge:?} at {x}");
+            assert_eq!(h.workspace(|ws| ws.sidebar_glow()), 0., "{edge:?} at {x}");
+        }
+        // Further down, the edge glows and then brings the sidebar in as ever.
+        let inward = if edge == SidebarEdge::Left { 58. } else { -58. };
+        pointer(&mut h, at_edge + inward, y + 60.);
+        assert!(h.workspace(|ws| ws.sidebar_glow()) > 0.);
+        pointer(&mut h, at_edge, y + 60.);
+        assert!(revealed(&mut h), "{edge:?}");
+        frames(&mut h, 600);
+        pointer(&mut h, 600., 400.);
+        frames(&mut h, 600);
+        assert!(!revealed(&mut h), "{edge:?}");
+    }
+    drop(sessions);
+}

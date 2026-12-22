@@ -9,10 +9,14 @@ use super::{
     Workspace, motion,
     reveal::{Slide, backdrop_blur},
 };
-use crate::{settings::PaneHeaders, ui::theme::Theme};
+use crate::{
+    settings::{PaneHeaders, SidebarEdge},
+    ui::theme::Theme,
+};
 use gpui::{
     AnyElement, Bounds, Context, Corners, DispatchPhase, Div, Hitbox, HitboxBehavior, Hsla,
     IntoElement, MouseExitEvent, MouseMoveEvent, Pixels, Point, Window, canvas, div, prelude::*,
+    px,
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
@@ -22,6 +26,10 @@ const REVEAL_FOR: Duration = Duration::from_secs(4);
 pub(super) const HEADER_HEIGHT: f32 = 36.;
 /// How far past a header the pointer can stray before it goes.
 const SLACK: f32 = 12.;
+/// How near one of a header's islands the pointer is after it, rather than the window edge
+/// beside it, or the one above, which has no other way in from there.
+const BESIDE_ISLAND: f32 = 16.;
+const ABOVE_ISLAND: f32 = 4.;
 
 /// Which pane headers are showing over their panes.
 #[derive(Default)]
@@ -126,6 +134,25 @@ impl Workspace {
                 .fades
                 .get(block)
                 .is_some_and(|fade| !fade.showing && fade.running())
+    }
+
+    /// The pointer is on an island of a header that's showing, or close by. What floats in
+    /// from the window's `edge` leaves it alone there, as it would cover what it's after.
+    pub(super) fn pointer_near_header(&self, edge: SidebarEdge, at: Point<Pixels>) -> bool {
+        let reach = px(match edge {
+            SidebarEdge::Top => ABOVE_ISLAND,
+            _ => BESIDE_ISLAND,
+        });
+        let model = self.model();
+        let Some(tab) = model.view().and_then(|view| view.active_window()) else {
+            return false;
+        };
+        tab.panes()
+            .iter()
+            .filter(|pane| self.header_shown(&pane.block_id))
+            .flat_map(|pane| ["header", "header-buttons"].map(|key| (key, &pane.block_id)))
+            .filter_map(|(key, block)| self.element_bounds(&format!("{key}:{block}")))
+            .any(|island| island.dilate(reach).contains(&at))
     }
 
     /// Watches the pointer for the panes in `spots`, wherever it is in the window: a pane
