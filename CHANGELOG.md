@@ -15,6 +15,9 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Rexia opens its window from a terminal that doesn't name a display, using
+  `wayland-0` as other Wayland apps do. With no display at all it says so and exits,
+  instead of running on without a window.
 - The highlight behind a chosen option in Settings follows the curve of its track.
 - Terminal backgrounds no longer poke out past a pane's rounded corners when its
   padding is narrower than the corner.
