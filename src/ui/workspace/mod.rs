@@ -2246,7 +2246,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The space between two panes, which drags to resize them.
+    /// The space between two panes, which drags to resize them; a double-click evens them out.
     #[allow(clippy::too_many_arguments)]
     fn divider(
         &self,
@@ -2292,7 +2292,14 @@ impl Workspace {
             })
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |ws, _, _, cx| {
+                cx.listener(move |ws, event: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.notify();
+                    if event.click_count >= 2 {
+                        ws.drag = None;
+                        ws.reset_divider(&session, &divider);
+                        return;
+                    }
                     ws.drag = Some(Drag::Divider {
                         session: session.clone(),
                         divider: divider.clone(),
@@ -2300,8 +2307,6 @@ impl Workspace {
                         sent: floating.is_none().then(Instant::now),
                         original_ratio: ratio,
                     });
-                    cx.stop_propagation();
-                    cx.notify();
                 }),
             );
         let handle = self.glowing_handle(handle, grip, Default::default(), cx);

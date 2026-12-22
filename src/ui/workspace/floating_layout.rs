@@ -110,6 +110,7 @@ impl<'a> Layout<'a> {
                     split_id: split.split_id.clone(),
                     horizontal,
                     ratio,
+                    even_ratio: split.even_ratio(),
                     rect,
                     before_block: before.into(),
                     after_block: after.into(),

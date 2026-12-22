@@ -9,6 +9,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Double-click the space between panes to even them out, by how many panes are on each
+  side. Other dividers stay where they are.
 - A floating sidebar resizes by its inner edge, as a docked one does.
 - Resize a floating window by dragging any edge or corner. With the pointer on one, the
   border near it glows, fading with distance, and the cursor shows which way the

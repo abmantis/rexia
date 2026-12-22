@@ -1,6 +1,6 @@
 //! Autobalance splits: when a pane opens or closes in the tab on screen, its splits even
 //! out. A divider someone drags or moves from the keyboard stays where they put it until
-//! Balance Splits.
+//! Balance Splits, or a double-click on it.
 use super::Workspace;
 use crate::rex::view;
 use serde_json::json;
@@ -53,6 +53,18 @@ impl Workspace {
     /// Keep a divider where someone put it.
     pub(super) fn pin_split(&mut self, split: Option<String>) {
         self.pinned_splits.extend(split);
+    }
+
+    /// A double-click on a divider: even out the panes either side of it, by how many there
+    /// are, and let it move with autobalance again.
+    pub(super) fn reset_divider(&mut self, session: &str, divider: &view::Divider) {
+        if let Some(id) = &divider.split_id {
+            self.pinned_splits.remove(id);
+        }
+        let mut even = divider.clone();
+        even.ratio = divider.even_ratio;
+        let (method, payload) = super::resize_pane(session, &even);
+        self.call(method, payload);
     }
 
     /// Balance Splits lets the tab's dividers move with autobalance again.

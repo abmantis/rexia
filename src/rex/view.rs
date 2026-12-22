@@ -147,6 +147,8 @@ pub struct Divider {
     /// True for a border between left and right.
     pub horizontal: bool,
     pub ratio: f64,
+    /// Where it is when the panes either side have equal shares.
+    pub even_ratio: f64,
     /// The split's whole area.
     pub rect: Rect,
     /// A block on each side, for `session.resize_pane`.
@@ -333,6 +335,7 @@ fn collect_dividers(node: &Node, out: &mut Vec<Divider>) {
             split_id: split.split_id.clone(),
             horizontal: split.direction != "vertical",
             ratio: split.ratio,
+            even_ratio: split.even_ratio(),
             rect: node_rect(node, Rect::FULL),
             before_block: before.into(),
             after_block: after.into(),
@@ -352,30 +355,41 @@ pub struct Ratio {
     pub ratio: f64,
 }
 
+impl Split {
+    /// The ratio that gives every pane in its run of same-direction splits an equal share.
+    pub fn even_ratio(&self) -> f64 {
+        /// How many panes `node` has side by side, or stacked.
+        fn weight(node: &Node, horizontal: bool) -> f64 {
+            let Some(split) = &node.split else {
+                return 1.;
+            };
+            let before = weight(&split.before, horizontal);
+            let after = weight(&split.after, horizontal);
+            if (split.direction != "vertical") == horizontal {
+                before + after
+            } else {
+                before.max(after)
+            }
+        }
+        let horizontal = self.direction != "vertical";
+        let before = weight(&self.before, horizontal);
+        before / (before + weight(&self.after, horizontal))
+    }
+}
+
 /// Ratios that give every pane in a run of same-direction splits an equal share.
 pub fn balanced(window: &Window) -> Vec<Ratio> {
-    fn weight(node: &Node, horizontal: bool) -> f64 {
-        match &node.split {
-            None => 1.,
-            Some(split) if (split.direction != "vertical") == horizontal => {
-                weight(&split.before, horizontal) + weight(&split.after, horizontal)
-            }
-            Some(split) => weight(&split.before, horizontal).max(weight(&split.after, horizontal)),
-        }
-    }
     fn walk(node: &Node, out: &mut Vec<Ratio>) {
         let Some(split) = &node.split else { return };
         let horizontal = split.direction != "vertical";
         if let (Some(before), Some(after)) = (last_block(&split.before), first_block(&split.after))
         {
-            let a = weight(&split.before, horizontal);
-            let b = weight(&split.after, horizontal);
             out.push(Ratio {
                 split_id: split.split_id.clone(),
                 before_block: before.into(),
                 after_block: after.into(),
                 horizontal,
-                ratio: a / (a + b),
+                ratio: split.even_ratio(),
             });
         }
         walk(&split.before, out);
@@ -394,15 +408,6 @@ pub fn balanced(window: &Window) -> Vec<Ratio> {
 /// A `pinned` split (a divider someone placed) keeps its place in the window: its ratio is
 /// worked out again inside its new area, so it stays where it was on screen.
 pub fn rebalanced(window: &Window, pinned: &std::collections::HashSet<String>) -> Vec<Ratio> {
-    fn weight(node: &Node, horizontal: bool) -> f64 {
-        match &node.split {
-            None => 1.,
-            Some(split) if (split.direction != "vertical") == horizontal => {
-                weight(&split.before, horizontal) + weight(&split.after, horizontal)
-            }
-            Some(split) => weight(&split.before, horizontal).max(weight(&split.after, horizontal)),
-        }
-    }
     /// `area` is the node's new (start, length) along each axis.
     fn walk(
         node: &Node,
@@ -428,11 +433,7 @@ pub fn rebalanced(window: &Window, pinned: &std::collections::HashSet<String>) -
                 let at = old_start + split.ratio * old_length;
                 ((at - start) / length.max(1e-9)).clamp(0.05, 0.95)
             }
-            _ => {
-                let a = weight(&split.before, horizontal);
-                let b = weight(&split.after, horizontal);
-                a / (a + b)
-            }
+            _ => split.even_ratio(),
         };
         if (ratio - split.ratio).abs() > 1e-3
             && let (Some(before), Some(after)) =
@@ -680,6 +681,30 @@ mod tests {
         assert_eq!((moved.before_block.as_str(), moved.ratio), ("b", 0.6));
         let wider = nudge(window, "a", "right", 0.05).unwrap();
         assert!((wider.ratio - 0.65).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_dividers_even_place_counts_the_panes_either_side() {
+        let pane = |id: &str| json!({"block_id": id});
+        let split = |direction: &str, before: serde_json::Value, after: serde_json::Value| {
+            json!({"split": {"direction": direction, "ratio": 0.9,
+                "before": before, "after": after}})
+        };
+        let layout = |node: serde_json::Value| {
+            let node: Node = serde_json::from_value(node).unwrap();
+            let mut dividers = Vec::new();
+            collect_dividers(&node, &mut dividers);
+            let even = dividers.iter().map(|d| d.even_ratio);
+            even.collect::<Vec<_>>()
+        };
+        // a | (b | (c | d)): a quarter, then a third of the rest, then half.
+        let row = split("horizontal", pane("c"), pane("d"));
+        let row = split("horizontal", pane("b"), row);
+        let row = split("horizontal", pane("a"), row);
+        assert_eq!(layout(row), [0.25, 1. / 3., 0.5]);
+        // a | (b / c): the stack is one column, so half.
+        let stack = split("vertical", pane("b"), pane("c"));
+        assert_eq!(layout(split("horizontal", pane("a"), stack)), [0.5, 0.5]);
     }
 
     #[test]
