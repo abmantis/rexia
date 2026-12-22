@@ -6,10 +6,11 @@ preserved in `LICENSE-APACHE`.
 `src/backdrop_warp.rs` and `src/shaders_backdrop_warp.wgsl` add a backdrop warp:
 a quad whose border color is `backdrop_warp_marker(edge, strength)` asks the
 renderer to copy the strip already drawn under it and draw it back bent by a
-swell toward that edge. rexia's hover sidebar uses it under its edge glow. GPUI
-has no primitive for this, and adding one would mean patching `gpui-pre` too, so
-the request rides on an ordinary quad; `backdrop_warp.rs` documents the
-encoding. The quad itself is never drawn.
+swell toward that edge, with its red and blue split apart there, or both.
+rexia's hover sidebar uses it under its edge glow. GPUI has no primitive for
+this, and adding one would mean patching `gpui-pre` too, so the request rides on
+an ordinary quad; `backdrop_warp.rs` documents the encoding. The quad itself is
+never drawn.
 
 `src/backdrop_blur.rs` and `src/shaders_backdrop_blur.wgsl` add a backdrop blur
 the same way: a quad whose border color is `backdrop_blur_marker()` asks for

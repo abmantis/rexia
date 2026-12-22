@@ -30,6 +30,7 @@ pub fn group(path: &str) -> &'static str {
                     | "reveal_distance"
                     | "glow_distance"
                     | "bend_under_glow"
+                    | "aberration_under_glow"
                     | "tab_strip_behavior"
             )
         {
@@ -113,6 +114,11 @@ const NAMES: &[(&str, &str, &str)] = &[
         "interface.bend_under_glow",
         "bend-under-glow",
         "Bend the panes under the glow",
+    ),
+    (
+        "interface.aberration_under_glow",
+        "aberration-under-glow",
+        "Chromatic aberration under the glow",
     ),
     ("interface.animation", "animation-style", "Animation style"),
     (

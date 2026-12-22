@@ -5,9 +5,12 @@
 //! little wobble; it narrows and reaches further in as the pointer comes closer; and moving
 //! along the edge, it stretches out behind the pointer and tightens ahead of it. Once the
 //! sidebar floats in, the glow dissipates slowly under it. Under the swell, the panes bend
-//! toward the edge too. The renderer draws both the light and the bend (see
-//! `vendor/gpui-wgpu`).
-use crate::{settings::SidebarEdge, ui::theme::Theme};
+//! toward the edge too, and their colors split as through a lens. The renderer draws the
+//! light, the bend and the split (see `vendor/gpui-wgpu`).
+use crate::{
+    settings::{InterfaceSettings, SidebarEdge},
+    ui::theme::Theme,
+};
 use gpui::{
     AnyElement, BorderStyle, Bounds, Corners, Edges, Pixels, Window, canvas, div, prelude::*, px,
     quad,
@@ -24,6 +27,10 @@ const STRETCH_SPEED: f32 = 1200.;
 /// The deepest the glow reaches into the window, at the swell's peak, and the least.
 const DEEPEST: f32 = 80.;
 const SHALLOWEST: f32 = 8.;
+/// How far the swell pulls the panes toward the edge at its strongest.
+const PULL: f32 = 0.45 * DEEPEST;
+/// How far apart it splits their red and blue.
+const SPLIT: f32 = 3.;
 /// How strong the glow is at its brightest.
 const OPACITY: f32 = 0.7;
 
@@ -61,6 +68,24 @@ impl Spring {
 
     fn settled(&self, target: f32, near: f32, still: f32) -> bool {
         (self.value - target).abs() < near && self.velocity.abs() < still
+    }
+}
+
+/// What the glow does to the panes under its swell.
+#[derive(Clone, Copy, Debug)]
+pub struct Distortion {
+    /// They bend toward the edge.
+    bend: bool,
+    /// Their colors split apart, as through a lens.
+    aberration: bool,
+}
+
+impl Distortion {
+    pub fn of(interface: &InterfaceSettings) -> Self {
+        Self {
+            bend: interface.bend_under_glow,
+            aberration: interface.aberration_under_glow,
+        }
     }
 }
 
@@ -189,8 +214,8 @@ impl EdgeGlow {
         }
     }
 
-    /// The glow along `edge`. With `bend`, the panes under it bend too.
-    pub fn render(&self, edge: SidebarEdge, bend: bool, theme: &Theme) -> AnyElement {
+    /// The glow along `edge`, with the panes under it distorted.
+    pub fn render(&self, edge: SidebarEdge, distortion: Distortion, theme: &Theme) -> AnyElement {
         let (before, after) = self.widths();
         let swell = Swell {
             center: px(self.center.value),
@@ -209,18 +234,20 @@ impl EdgeGlow {
         div()
             .absolute()
             .inset_0()
-            .children(bend.then(|| self.render_warp(edge)).flatten())
+            .children(self.render_warp(edge, distortion))
             .children(light)
             .into_any_element()
     }
 
-    /// The strip under the swell, which the renderer redraws bent toward the edge. It's
-    /// asked for with a marked quad, painted before the glow so the glow lies over it.
-    fn render_warp(&self, edge: SidebarEdge) -> Option<AnyElement> {
+    /// The strip under the swell, which the renderer redraws distorted. It's asked for
+    /// with a marked quad, painted before the glow so the glow lies over it.
+    fn render_warp(&self, edge: SidebarEdge, distortion: Distortion) -> Option<AnyElement> {
         let strength = self.strength.value.clamp(0., 1.) * self.presence();
-        if strength < 0.01 {
+        if strength < 0.01 || !(distortion.bend || distortion.aberration) {
             return None;
         }
+        let pull = if distortion.bend { PULL } else { 0. };
+        let split = if distortion.aberration { SPLIT } else { 0. };
         let (center, width) = (self.center.value, self.width());
         Some(strip(edge, move |bounds, window| {
             window.paint_quad(quad(
@@ -228,8 +255,8 @@ impl EdgeGlow {
                 Corners {
                     top_left: px(center),
                     top_right: px(width),
-                    bottom_right: px(0.),
-                    bottom_left: px(0.),
+                    bottom_right: px(split),
+                    bottom_left: px(pull),
                 },
                 gpui::black(),
                 Edges::default(),

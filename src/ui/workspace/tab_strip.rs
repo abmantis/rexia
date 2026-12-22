@@ -7,7 +7,9 @@
 //! as the sidebar does at its edge: the top glows and bends toward the pointer first, and
 //! a translucent strip blurs the panes behind it.
 use super::{
-    SIDEBAR_HOVER, Workspace, motion, overlay,
+    SIDEBAR_HOVER, Workspace,
+    edge_glow::Distortion,
+    motion, overlay,
     reveal::{GLOW_STEP, Slide, backdrop_blur, glow_at},
 };
 use crate::{
@@ -166,11 +168,11 @@ impl Workspace {
         if self.reveal.strip_edge_glow.gone() {
             return None;
         }
-        let bend = self.settings.interface.bend_under_glow;
+        let distortion = Distortion::of(&self.settings.interface);
         Some(
             self.reveal
                 .strip_edge_glow
-                .render(SidebarEdge::Top, bend, theme),
+                .render(SidebarEdge::Top, distortion, theme),
         )
     }
 

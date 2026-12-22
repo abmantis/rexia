@@ -510,6 +510,8 @@ pub struct InterfaceSettings {
     pub glow_distance: f32,
     /// The panes bend toward the edge under a hover sidebar's glow.
     pub bend_under_glow: bool,
+    /// The panes' colors split apart under a hover sidebar's glow, as through a lens.
+    pub aberration_under_glow: bool,
     /// The edge Toggle Sidebar Position goes to: a side from the top or bottom, and back.
     #[serde(alias = "vertical_side")]
     pub toggle_edge: SidebarEdge,
@@ -575,6 +577,7 @@ impl Default for InterfaceSettings {
             reveal_distance: 24.,
             glow_distance: 96.,
             bend_under_glow: true,
+            aberration_under_glow: true,
             toggle_edge: SidebarEdge::Top,
             animation: AnimationStyle::Natural,
             animate_status_in_background: true,

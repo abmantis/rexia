@@ -1573,6 +1573,15 @@ impl Workspace {
                                 theme,
                                 cx,
                             ),
+                            self.toggle_row(
+                                "aberration-under-glow",
+                                "Chromatic aberration under the glow",
+                                "",
+                                |s| s.interface.aberration_under_glow,
+                                |s, v| s.interface.aberration_under_glow = v,
+                                theme,
+                                cx,
+                            ),
                         ]),
                         SidebarBehavior::Hidden => {}
                     }

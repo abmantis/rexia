@@ -1,6 +1,7 @@
 // Backdrop warp: redraws a strip along a window edge from a copy of what was drawn there,
 // with each pixel sampled from further into the window near the swell's center, so the
-// content bulges toward the edge like water drawn toward a particle.
+// content bulges toward the edge like water drawn toward a particle. Red and blue can be
+// sampled apart too, which fringes the content with color as a lens does.
 
 struct Warp {
     // The strip, in device pixels: x, y, width, height.
@@ -14,7 +15,10 @@ struct Warp {
     strength: f32,
     // The edge: 0 left, 1 right, 2 top, 3 bottom.
     edge: u32,
-    _pad: vec2<u32>,
+    // How far apart red and blue are, and how far the content is pulled, where the swell is
+    // strongest, in device pixels.
+    split: f32,
+    pull: f32,
 }
 
 @group(0) @binding(0) var<uniform> warp: Warp;
@@ -67,8 +71,21 @@ fn fs_warp(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let fade = (1.0 - t) * (1.0 - t);
     // Sampling from further in pulls content out toward the edge; sampling a little toward
     // the center gathers it there, as a surface drawn up to a point.
-    let pull = 0.45 * depth * swell * fade;
-    let gather = -offset * 0.18 * swell * fade;
-    let source = clamp(p + into * pull + across * gather, start + vec2<f32>(0.5), end - vec2<f32>(0.5));
-    return textureSampleLevel(backdrop, backdrop_sampler, source / warp.frame, 0.0);
+    let bend = swell * fade;
+    let gather = select(0.0, -offset * 0.18 * bend, warp.pull > 0.0);
+    let source = p + into * warp.pull * bend + across * gather;
+    // The split fades later than the bend, to reach the text beside the edge.
+    let split = into * 0.5 * warp.split * swell * (1.0 - t * t);
+    let red = sample_backdrop(source - split);
+    let green = sample_backdrop(source);
+    let blue = sample_backdrop(source + split);
+    // Colors are premultiplied, so the alpha has to cover the most opaque of the three.
+    return vec4<f32>(red.r, green.g, blue.b, max(green.a, max(red.a, blue.a)));
+}
+
+// The copied frame at `source`, kept inside the strip that was copied.
+fn sample_backdrop(source: vec2<f32>) -> vec4<f32> {
+    let start = warp.rect.xy + vec2<f32>(0.5);
+    let end = warp.rect.xy + warp.rect.zw - vec2<f32>(0.5);
+    return textureSampleLevel(backdrop, backdrop_sampler, clamp(source, start, end) / warp.frame, 0.0);
 }
