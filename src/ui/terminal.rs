@@ -195,24 +195,71 @@ fn outside(area: Bounds<Pixels>, cut: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
     .collect()
 }
 
-/// The radii `area` needs to follow the pane's rounded corners: only the corners it
-/// shares with `bounds` are rounded.
-fn shared_corners(
+/// The rounded quad that `area` is a window onto, where the pane's corners cut into it.
+/// Padding strips and cells can be smaller than a corner, so they can't round themselves:
+/// the quad grows to hold each corner whole, and the caller clips it back to `area`.
+fn corner_quad(
     area: Bounds<Pixels>,
     bounds: Bounds<Pixels>,
     radii: Corners<Pixels>,
-) -> Corners<Pixels> {
-    let left = area.left() <= bounds.left();
-    let right = area.right() >= bounds.right();
-    let top = area.top() <= bounds.top();
-    let bottom = area.bottom() >= bounds.bottom();
-    let when = |shared: bool, radius: Pixels| if shared { radius } else { px(0.) };
-    Corners {
-        top_left: when(top && left, radii.top_left),
-        top_right: when(top && right, radii.top_right),
-        bottom_right: when(bottom && right, radii.bottom_right),
-        bottom_left: when(bottom && left, radii.bottom_left),
+) -> Option<(Bounds<Pixels>, Corners<Pixels>)> {
+    let mut quad = area;
+    let mut shared = Corners::default();
+    let mut include = |radius: Pixels, right: bool, bottom: bool| {
+        let square = |side: Pixels| {
+            let x = if right {
+                bounds.right() - side
+            } else {
+                bounds.left()
+            };
+            let y = if bottom {
+                bounds.bottom() - side
+            } else {
+                bounds.top()
+            };
+            Bounds::new(point(x, y), size(side, side))
+        };
+        let overlap = area.intersect(&square(radius));
+        if overlap.size.width <= px(0.) || overlap.size.height <= px(0.) {
+            return px(0.);
+        }
+        // The shader rounds each quarter of a quad by its own corner.
+        quad = quad.union(&square(radius * 2.));
+        radius
+    };
+    shared.top_left = include(radii.top_left, false, false);
+    shared.top_right = include(radii.top_right, true, false);
+    shared.bottom_right = include(radii.bottom_right, true, true);
+    shared.bottom_left = include(radii.bottom_left, false, true);
+    (shared != Corners::default()).then_some((quad, shared))
+}
+
+/// Fill `area`, a part of the pane's `bounds`, within the pane's rounded corners.
+fn paint_background(
+    window: &mut Window,
+    area: Bounds<Pixels>,
+    bounds: Bounds<Pixels>,
+    radii: Corners<Pixels>,
+    color: Hsla,
+) {
+    let Some((quad, radii)) = corner_quad(area, bounds, radii) else {
+        window.paint_quad(fill(area, color));
+        return;
+    };
+    // Quads round to device pixels but masks grow to cover them. Land the mask just inside
+    // the pixels the quad would take, so translucent neighbors don't overlap.
+    let scale = window.scale_factor();
+    let snap = |v: Pixels, inside: f32| px(((f32::from(v) * scale - 0.5).ceil() + inside) / scale);
+    let mask = Bounds::from_corners(
+        point(snap(area.left(), 0.25), snap(area.top(), 0.25)),
+        point(snap(area.right(), -0.25), snap(area.bottom(), -0.25)),
+    );
+    if mask.size.width <= px(0.) || mask.size.height <= px(0.) {
+        return;
     }
+    window.with_content_mask(Some(gpui::ContentMask { bounds: mask }), |window| {
+        window.paint_quad(fill(quad, color).corner_radii(radii));
+    });
 }
 
 /// A disjoint background plane. Explicit cells follow below-background images;
@@ -2077,10 +2124,8 @@ impl Render for TerminalPane {
                         for &(area, rgb, explicit) in &backgrounds {
                             if !explicit {
                                 let alpha = background_opacity(rgb, frame.bg, opacity);
-                                window.paint_quad(
-                                    fill(area, dim(color(rgb)).opacity(alpha))
-                                        .corner_radii(shared_corners(area, bounds, corners)),
-                                );
+                                let color = dim(color(rgb)).opacity(alpha);
+                                paint_background(window, area, bounds, corners, color);
                             }
                         }
                     });
@@ -2089,10 +2134,8 @@ impl Render for TerminalPane {
                         for &(area, rgb, explicit) in &backgrounds {
                             if explicit {
                                 let alpha = background_opacity(rgb, frame.bg, opacity);
-                                window.paint_quad(
-                                    fill(area, dim(color(rgb)).opacity(alpha))
-                                        .corner_radii(shared_corners(area, bounds, corners)),
-                                );
+                                let color = dim(color(rgb)).opacity(alpha);
+                                paint_background(window, area, bounds, corners, color);
                             }
                         }
                     });
@@ -2959,6 +3002,70 @@ mod tests {
             for opacity in [0., 0.25, 0.5, 1.] {
                 assert_eq!(background_opacity(default, default, opacity), opacity);
                 assert_eq!(background_opacity(0xe37a1c, default, opacity), 1.);
+            }
+        }
+    }
+
+    #[test]
+    fn backgrounds_stay_inside_the_panes_rounded_corners() {
+        // Drawing needs a GPU, which build sandboxes such as Nix's don't have.
+        if let Err(error) = gpui_platform::current_headless_renderer() {
+            eprintln!("skipped: {error:#}");
+            return;
+        }
+        let mut app = gpui::HeadlessAppContext::with_platform(
+            Arc::new(gpui_wgpu::CosmicTextSystem::new("DM Sans")),
+            Arc::new(crate::ui::icons::Assets),
+            gpui_platform::current_headless_renderer,
+        );
+        app.update(|cx| cx.set_global(Theme::from_noctalia(&Default::default())));
+
+        const RADIUS: f32 = 14.;
+        let (width, height) = (240., 400.);
+        let program = [Some(0xffffff); 6];
+        let blank = [None; 6];
+        // A program's own color in every cell, then the translucent default background.
+        for (cells, opacity) in [(&program[..], 1.), (&blank[..], 0.5)] {
+            // Padding narrower than the radius, and none, which puts cells in the corners.
+            for padding in [point(px(8.), px(6.)), point(px(0.), px(0.))] {
+                let mut frame = frame_with(&[cells; 20], true);
+                frame.bg = 0xffffff;
+                let (host, _handle) = crate::rex::host::HostHandle::for_test("b1", frame);
+                let font = crate::ui::fonts::default_terminal_font();
+                let pane = app.update(|cx| {
+                    cx.new(|cx| {
+                        let mut pane =
+                            TerminalPane::new(host.clone(), "s1".into(), "b1".into(), font, cx);
+                        pane.padding = padding;
+                        pane.padding_fill = PaddingFill::Always;
+                        pane.set_appearance(opacity, false, cx);
+                        pane.set_corners(Corners::all(px(RADIUS)), cx);
+                        pane
+                    })
+                });
+                let window = app
+                    .open_window(size(px(width), px(height)), move |_, _| pane)
+                    .unwrap();
+                let image = app.capture_screenshot(window.into()).unwrap();
+                let scale = image.width() as f32 / width;
+                let filled = *image.get_pixel(image.width() / 2, image.height() - 1);
+                let outside = *image.get_pixel(0, 0);
+                assert_ne!(filled, outside);
+                for (x, y, pixel) in image.enumerate_pixels() {
+                    let (x, y) = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+                    // How far into a corner's square the pixel is, from the arc's center.
+                    let dx = RADIUS - x.min(width - x);
+                    let dy = RADIUS - y.min(height - y);
+                    if dx <= 0. || dy <= 0. {
+                        continue;
+                    }
+                    let distance = dx.hypot(dy) - RADIUS;
+                    // The arc itself is antialiased.
+                    if distance.abs() > 1. {
+                        let expected = if distance > 0. { outside } else { filled };
+                        assert_eq!(*pixel, expected, "{padding:?} at {opacity}: {x},{y}");
+                    }
+                }
             }
         }
     }

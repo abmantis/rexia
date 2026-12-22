@@ -7,6 +7,11 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Terminal backgrounds no longer poke out past a pane's rounded corners when its
+  padding is narrower than the corner.
+
 ## [0.10.0] - 2026-12-22
 
 ### Added
