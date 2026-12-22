@@ -26,6 +26,7 @@ pub fn group(path: &str) -> &'static str {
             || matches!(
                 field,
                 "trackpad_gestures"
+                    | "host_spaces"
                     | "cycle_all_hosts"
                     | "reveal_distance"
                     | "glow_distance"
@@ -85,6 +86,11 @@ pub fn group(path: &str) -> &'static str {
 const NAMES: &[(&str, &str, &str)] = &[
     ("interface.sidebar_edge", "sidebar-edge", "Sidebar position"),
     ("interface.sidebar_tabs", "sidebar-tabs", "Tabs"),
+    (
+        "interface.host_spaces",
+        "host-spaces",
+        "Separate hosts into spaces",
+    ),
     (
         "interface.tab_strip_behavior",
         "tab-strip-behavior",

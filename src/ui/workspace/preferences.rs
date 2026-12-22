@@ -1486,6 +1486,15 @@ impl Workspace {
                             cx,
                         ));
                     }
+                    rows.push(self.toggle_row(
+                        "host-spaces",
+                        "Separate hosts into spaces",
+                        "The sidebar shows one host at a time. Switch with the host icons, or swipe sideways on the sidebar.",
+                        |s| s.interface.host_spaces,
+                        |s, v| s.interface.host_spaces = v,
+                        theme,
+                        cx,
+                    ));
                     // Down a side, tabs can sit under their sessions or above the panes.
                     if !i.sidebar_edge.horizontal() {
                         rows.push(self.choice_row(

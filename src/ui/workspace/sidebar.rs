@@ -104,13 +104,14 @@ impl Workspace {
                 wanted.push((index, None));
                 continue;
             }
-            if !self.show_sidebar_host(id, &model.connection)
-                || self.state.sidebar.collapsed_hosts.contains(id)
+            if !self.host_in_sidebar(index, &model.connection)
+                || (!self.host_spaces() && self.state.sidebar.collapsed_hosts.contains(id))
             {
                 continue;
             }
-            // Sessions listed alone show what their first tab is in, so all of them load.
-            let every = self.tabs_above();
+            // Sessions listed alone show what their first tab is in, and a host's space the
+            // status of every program on it, so all of them load.
+            let every = self.tabs_above() || self.host_spaces();
             let sessions = model
                 .sessions
                 .iter()
@@ -401,8 +402,10 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The buttons along the sidebar's foot, as Rex's: a new session and a new host.
+    /// Along the sidebar's foot, the hosts' spaces and buttons as Rex's: a new session and
+    /// a new host.
     pub(super) fn render_sidebar_footer(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let spaces = self.render_space_switcher(theme, cx);
         let button = |id: &'static str, name: &'static str| {
             small_icon_button(id, name, theme.text_muted, theme, |_, _, _| {})
                 .size(px(26.))
@@ -417,6 +420,7 @@ impl Workspace {
             .gap(px(2.))
             .when(!self.sidebar_horizontal(), |d| d.h(px(36.)))
             .px(px(10.))
+            .children(spaces)
             .child(
                 button("sidebar-new-session", "copy-plus")
                     .tooltip(self.tip("session.new", None))
@@ -508,6 +512,8 @@ impl Workspace {
                                 .px(LIST_PADDING)
                                 .py(FADE_HEIGHT)
                                 .overflow_y_scroll()
+                                // A swipe between spaces doesn't scroll the list too.
+                                .when(self.host_spaces(), |list| list.restrict_scroll_to_axis())
                         }
                     })
                     .when(id == "sidebar-sessions", |list| {

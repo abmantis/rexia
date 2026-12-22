@@ -498,6 +498,8 @@ pub struct InterfaceSettings {
     #[serde(alias = "toolbar_behavior")]
     pub sidebar_behavior: SidebarBehavior,
     pub sidebar_tabs: SidebarTabs,
+    /// The sidebar shows one host at a time, with a switcher for the others.
+    pub host_spaces: bool,
     /// With the tabs above the panes, whether their strip is always there or floats over
     /// the panes when the pointer comes near their top. Hidden isn't offered.
     pub tab_strip_behavior: SidebarBehavior,
@@ -572,6 +574,7 @@ impl Default for InterfaceSettings {
             sidebar_edge: SidebarEdge::Left,
             sidebar_behavior: SidebarBehavior::Always,
             sidebar_tabs: SidebarTabs::Sidebar,
+            host_spaces: false,
             tab_strip_behavior: SidebarBehavior::Always,
             sidebar_toggle_behavior: SidebarBehavior::Hover,
             reveal_distance: 24.,

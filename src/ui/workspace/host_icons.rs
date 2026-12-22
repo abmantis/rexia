@@ -3,8 +3,8 @@ use super::Workspace;
 use anyhow::{Result, ensure};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Asset, Context, IntoElement, ObjectFit, PathPromptOptions, RenderImage,
-    Styled, Window, img, px,
+    AnyElement, App, Asset, Context, Img, IntoElement, ObjectFit, PathPromptOptions, RenderImage,
+    Stateful, Styled, Window, img, px,
 };
 use image::{
     AnimationDecoder, Frame, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage,
@@ -129,6 +129,12 @@ impl Asset for HostImageAsset {
 
 impl Workspace {
     pub(super) fn host_icon(&self, host_id: &str, selected: bool) -> Option<AnyElement> {
+        self.host_image(host_id, selected)
+            .map(IntoElement::into_any_element)
+    }
+
+    /// A host's chosen image, which plays only while `selected` in the focused window.
+    pub(super) fn host_image(&self, host_id: &str, selected: bool) -> Option<Stateful<Img>> {
         let path = self.settings.host_icons.get(host_id)?.clone();
         let id = gpui::SharedString::from(format!("host-image:{host_id}"));
         Some(
@@ -142,8 +148,7 @@ impl Workspace {
             .id(id)
             .flex_none()
             .size(px(18.))
-            .object_fit(ObjectFit::Contain)
-            .into_any_element(),
+            .object_fit(ObjectFit::Contain),
         )
     }
 

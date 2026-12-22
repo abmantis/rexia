@@ -3,8 +3,8 @@
 use super::Workspace;
 use crate::ui::theme::Theme;
 use gpui::{
-    AnyElement, Bounds, Context, Entity, IntoElement, ParentElement, Pixels, Render, Styled,
-    Subscription, WeakEntity, Window, div,
+    AnyElement, Bounds, Context, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
+    Render, Styled, Subscription, WeakEntity, Window, div,
 };
 use std::collections::HashMap;
 
@@ -53,6 +53,7 @@ impl Workspace {
             .size_full()
             .flex()
             .flex_col()
+            .on_scroll(cx.listener(|ws, event, _, cx| ws.on_space_swipe(event, cx)))
             .child(content)
             .into_any_element()
     }
