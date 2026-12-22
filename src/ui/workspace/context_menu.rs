@@ -26,12 +26,15 @@ pub enum Command {
     Tab(TabCommand, String),
     /// Something done to a session: on this host, by its ID.
     Session(super::sessions::SessionCommand, usize, String),
+    /// Something done to a workspace, by its ID.
+    Workspace(super::workspaces::WorkspaceCommand, String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TabCommand {
     Rename,
     Mute,
+    AddToWorkspace,
     CloseOthers,
     Close,
 }
@@ -84,6 +87,7 @@ impl Workspace {
             return;
         };
         let session = self.model().selected.clone().unwrap_or_default();
+        let (home, source) = self.pane_home(&block);
         let snapshot = pane.snapshot();
         let selected = snapshot.frame.as_ref().is_some_and(|f| f.has_selection);
         let under = snapshot
@@ -91,14 +95,14 @@ impl Workspace {
             .as_ref()
             .and_then(|frame| quick_look::link_at(frame, cell.0, cell.1))
             .map(|link| link.target);
-        let host = self.host().handle.clone();
+        let host = self.hosts[home].handle.clone();
         let local = host.endpoint.is_local();
         let host_index = self.active;
         cx.spawn(async move |this, cx| {
             let found = match &under {
                 Some(Under::Path(path)) if local => {
                     let cwd = if quick_look::needs_cwd(path) {
-                        host.process_directory(&session, &block).await
+                        host.process_directory(&source, &block).await
                     } else {
                         None
                     };
@@ -196,9 +200,19 @@ impl Workspace {
         if !here.is_empty() {
             groups.push(here);
         }
+        let here = self.workspace_open();
+        let named = |tab, workspace| if here { workspace } else { tab };
         groups.push(vec![
-            item("Split Right", Command::Run("pane.split.right"), true),
-            item("Split Down", Command::Run("pane.split.down"), true),
+            item(
+                named("Split Right", "Add Pane Right…"),
+                Command::Run("pane.split.right"),
+                true,
+            ),
+            item(
+                named("Split Down", "Add Pane Below…"),
+                Command::Run("pane.split.down"),
+                true,
+            ),
             item("Zoom Pane", Command::Run("pane.zoom"), true),
             item("Float Pane", Command::Run("pane.float"), true),
         ]);
@@ -215,7 +229,20 @@ impl Workspace {
             ),
             item("Copy Pane ID", Command::Run("pane.copy_id"), true),
         ]);
-        groups.push(vec![item("Close Pane", Command::Run("pane.close"), true)]);
+        groups.push(vec![if here {
+            item("Show in Its Tab", Command::Run("pane.show_in_tab"), true)
+        } else {
+            item(
+                "Add to Workspace…",
+                Command::Run("pane.add_to_workspace"),
+                true,
+            )
+        }]);
+        groups.push(vec![item(
+            named("Close Pane", "Remove from Workspace"),
+            Command::Run("pane.close"),
+            true,
+        )]);
         groups
     }
 
@@ -275,6 +302,12 @@ impl Workspace {
                     true,
                 ),
             ],
+            vec![item(
+                "Add to Workspace…",
+                TabCommand::AddToWorkspace,
+                "pane.add_to_workspace",
+                true,
+            )],
             vec![
                 item(
                     "Close Other Tabs",
@@ -372,6 +405,7 @@ impl Workspace {
             Command::Session(command, host, id) => {
                 self.session_command(command, host, id, window, cx)
             }
+            Command::Workspace(command, id) => self.workspace_command(command, id, window, cx),
         }
         cx.notify();
     }
@@ -392,6 +426,12 @@ impl Workspace {
                     .map(|w| crate::ui::titles::tab_title(w, &model))
                     .unwrap_or_default();
                 self.open_rename(super::overlay::RenameTarget::Window(id), label, window, cx);
+            }
+            TabCommand::AddToWorkspace => {
+                let session = self.model().selected.unwrap_or_default();
+                if let Some(source) = self.tab_source(self.active, &session, &id) {
+                    self.choose_workspace_for(source, window, cx);
+                }
             }
             TabCommand::Mute => self.toggle_tab_mute(self.active, id, cx),
             TabCommand::CloseOthers => {

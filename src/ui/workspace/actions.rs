@@ -425,6 +425,9 @@ impl Workspace {
                 .map_err(refused)?;
             return Ok(Value::Null);
         }
+        if let Some(outcome) = self.perform_in_workspace(name, &target, window, cx) {
+            return outcome;
+        }
         let model = self.model();
         let session = target.session_id.clone().or(model.selected.clone());
         let view = session.as_ref().and_then(|s| model.views.get(s)).cloned();
@@ -587,7 +590,7 @@ impl Workspace {
                 cx.write_to_clipboard(ClipboardItem::new_string(path));
             }
             "client.config.reload" => {
-                if !self.host().handle.endpoint.is_local() {
+                if !self.focused_host().handle.endpoint.is_local() {
                     return Err(refused(
                         "Only the local server's config can be reloaded from here",
                     ));
@@ -627,7 +630,8 @@ impl Workspace {
             "session.select" => {
                 let id = arg(args, "session_id")
                     .ok_or_else(|| refused("Go to Session needs a session_id"))?;
-                if !model.sessions.iter().any(|s| s.session_id == id) {
+                let sessions = self.session_host().handle.snapshot().sessions;
+                if !sessions.iter().any(|s| s.session_id == id) {
                     return Err(refused(format!("There's no session {id} on this host")));
                 }
                 self.select_session(self.active, id.to_owned(), cx);

@@ -90,8 +90,11 @@ impl Workspace {
         ) {
             return;
         }
-        let host = self.host();
-        let Some(request) = host.handle.snapshot().prompt else {
+        let asking = self.hosts_on_screen().into_iter().find_map(|host| {
+            let host = &self.hosts[host];
+            Some((host, host.handle.snapshot().prompt?))
+        });
+        let Some((host, request)) = asking else {
             return;
         };
         let host = host.config.id.clone();

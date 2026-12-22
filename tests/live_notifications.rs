@@ -121,7 +121,11 @@ fn background_attention_notifies_badges_and_clicks_through() {
     h.cx.update(|cx| {
         window
             .update(cx, |ws, _, cx| {
-                ws.update_settings(|s| s.interface.show_view(SidebarView::Activity, true), cx);
+                let views = |s: &mut rexia::settings::Settings| {
+                    s.interface.show_view(SidebarView::Workspaces, false);
+                    s.interface.show_view(SidebarView::Activity, true);
+                };
+                ws.update_settings(views, cx);
             })
             .unwrap();
     });

@@ -44,7 +44,7 @@ impl Workspace {
             .filter_map(|id| {
                 let state = model.blocks.get(id);
                 let record = state.and_then(|s| s.status());
-                let unseen = self.tracker.is_unseen(&(self.active, id.clone()));
+                let unseen = self.tracker.is_unseen(&(self.pane_home(id).0, id.clone()));
                 let busy = match record.map(|r| r.state) {
                     Some(ProgramState::Working | ProgramState::Blocked | ProgramState::Error) => {
                         true
@@ -101,6 +101,10 @@ impl Workspace {
 
     /// Close `target`, asking first when a program in it is busy.
     pub fn request_close(&mut self, target: CloseTarget, cx: &mut Context<Self>) {
+        // A workspace only lets go of its panes; their programs run on.
+        if self.workspace_open() {
+            return self.close_now(target);
+        }
         let busy = self.busy_in(&self.blocks_closing(&target));
         if busy.is_empty() {
             return self.close_now(target);

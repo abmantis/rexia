@@ -1,5 +1,5 @@
-//! The sidebar's views, one after another in the order the user gives them: Sessions and
-//! Activity. A menu in the sidebar's header shows, hides and reorders them.
+//! The sidebar's views, one after another in the order the user gives them: Workspaces,
+//! Sessions and Activity. A menu in the sidebar's header shows, hides and reorders them.
 use super::{
     Workspace,
     sidebar::{checkbox, menu_row, toggled},
@@ -16,6 +16,7 @@ use gpui::{
 
 fn view_icon(view: SidebarView) -> &'static str {
     match view {
+        SidebarView::Workspaces => "layout-grid",
         SidebarView::Sessions => "layout-sidebar",
         SidebarView::Activity => "activity",
     }
@@ -57,6 +58,11 @@ impl Workspace {
         for (place, view) in views.iter().enumerate() {
             let divided = place > 0;
             elements.push(match view {
+                SidebarView::Workspaces => {
+                    let filter = filtering.then(|| self.filter.query.trim());
+                    let workspaces = self.render_workspaces_view(filter, theme, cx);
+                    divide(workspaces, divided, horizontal, theme).into_any_element()
+                }
                 SidebarView::Sessions => {
                     let list = if filtering {
                         self.render_filter_results(theme, cx)

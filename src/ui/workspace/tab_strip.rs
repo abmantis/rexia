@@ -288,7 +288,7 @@ impl Workspace {
             .filter(|label| !label.is_empty())
             .unwrap_or_else(|| "No session".into());
         let tabs = match (&model.selected, model.view()) {
-            (Some(session), Some(view)) => self.tab_rows(
+            (Some(session), Some(view)) if !self.workspace_open() => self.tab_rows(
                 self.active,
                 session,
                 view,
@@ -302,7 +302,7 @@ impl Workspace {
             _ => Vec::new(),
         };
         // Named only when the sidebar isn't there to show which session this is.
-        let session = (!self.sidebar_names_the_session()).then(|| {
+        let session = (self.workspace_open() || !self.sidebar_names_the_session()).then(|| {
             div()
                 .id("tab-strip-session")
                 .relative()
@@ -341,7 +341,10 @@ impl Workspace {
         .flex_none()
         .relative()
         .child(self.track_bounds("tab-strip-new-tab".into(), cx))
-        .tooltip(self.tip("client.tab.new", None));
+        .tooltip(self.tip(
+            "client.tab.new",
+            self.workspace_open().then_some("Add Pane"),
+        ));
         div()
             .id("tab-strip")
             .relative()

@@ -129,9 +129,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if host != self.active {
-            self.switch_host(host, cx);
-        }
+        self.switch_host(host, cx);
         let label = self
             .model()
             .session(&id)
@@ -148,9 +146,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if host != self.active {
-            self.switch_host(host, cx);
-        }
+        self.switch_host(host, cx);
         let target = Target {
             session_id: Some(id),
             block_id: None,

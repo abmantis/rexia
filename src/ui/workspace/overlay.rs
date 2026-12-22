@@ -32,6 +32,11 @@ pub enum ListKind {
     FloatingPaneActions,
     Activity,
     MoveToTab,
+    Workspaces,
+    /// Pick a pane from any host's tabs for the open workspace.
+    AddPane,
+    /// Choose a workspace for a pane.
+    AddToWorkspace,
     Hosts,
     RemoveHost,
     Forwards,
@@ -54,6 +59,9 @@ impl ListKind {
             Self::FloatingPaneActions => "Choose a floating pane",
             Self::Activity => "Programs that reported a status",
             Self::MoveToTab => "Move the pane to a tab",
+            Self::Workspaces => "Go to a workspace, or name a new one",
+            Self::AddPane => "Add a pane from any host",
+            Self::AddToWorkspace => "Choose a workspace, or name a new one",
             Self::Hosts => "Switch to a host",
             Self::RemoveHost => "Remove a host",
             Self::Forwards => "Port, host:port, or URL",
@@ -72,6 +80,9 @@ impl ListKind {
             Self::FloatingPaneActions => "pane.floating_actions",
             Self::Activity => "pane.view_activity",
             Self::MoveToTab => "pane.move_to_tab",
+            Self::Workspaces => "client.workspace.switch",
+            Self::AddPane => "client.workspace.add_pane",
+            Self::AddToWorkspace => "pane.add_to_workspace",
             Self::Hosts => "client.host.switch",
             Self::RemoveHost => "client.host.remove",
             Self::Forwards => "client.host.forward_port",
@@ -114,6 +125,16 @@ pub enum Choice {
     MoveToWindow {
         block: String,
         anchor: String,
+    },
+    Workspace(String),
+    AddPane(crate::panes::Source),
+    /// Put the chosen pane in this workspace, or in a new one by this name.
+    AddToWorkspace {
+        id: Option<String>,
+        name: Option<String>,
+    },
+    CreateWorkspace {
+        name: Option<String>,
     },
     Host(usize),
     CursorShader(crate::settings::CursorShader),
@@ -167,6 +188,7 @@ pub enum RenameTarget {
     Session(String),
     Window(String),
     Block(String),
+    Workspace(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -191,6 +213,9 @@ pub enum Confirm {
     CloseSession {
         id: String,
     },
+    DeleteWorkspace {
+        id: String,
+    },
     RemoveHost {
         id: String,
     },
@@ -205,6 +230,7 @@ impl Confirm {
             Self::Paste { .. }
             | Self::Upload { .. }
             | Self::Close(_)
+            | Self::DeleteWorkspace { .. }
             | Self::ResetShortcut { .. }
             | Self::OpenFile(_) => "Cancel",
             Self::RemoveHost { .. } => "Keep Host",
@@ -353,7 +379,9 @@ fn session_items(ws: &Workspace) -> Vec<Item> {
                 keys: None,
                 icon: "layout-columns",
                 status,
-                current: index == ws.active && model.selected.as_ref() == Some(&session.session_id),
+                current: index == ws.active
+                    && !ws.workspace_open()
+                    && model.selected.as_ref() == Some(&session.session_id),
                 choice: Choice::Session {
                     host: index,
                     id: session.session_id.clone(),
@@ -364,8 +392,66 @@ fn session_items(ws: &Workspace) -> Vec<Item> {
     items
 }
 
+/// The workspaces, each with `choice` for its ID.
+fn workspace_items(ws: &Workspace, choice: impl Fn(&str) -> Choice) -> Vec<Item> {
+    let open = ws.shown_workspace().map(|open| open.id.clone());
+    ws.state
+        .workspaces
+        .iter()
+        .map(|workspace| Item {
+            title: workspace.name.clone(),
+            detail: Some(match workspace.sources.len() {
+                1 => "1 pane".into(),
+                count => format!("{count} panes"),
+            }),
+            keys: None,
+            icon: "layout-grid",
+            status: None,
+            current: open.as_ref() == Some(&workspace.id),
+            choice: choice(&workspace.id),
+        })
+        .collect()
+}
+
+fn new_workspace_item(title: String, choice: Choice) -> Item {
+    Item {
+        title,
+        detail: None,
+        keys: None,
+        icon: "plus",
+        status: None,
+        current: false,
+        choice,
+    }
+}
+
+/// What New Workspace does from `kind`, called `name` if one was typed.
+fn new_workspace_choice(kind: ListKind, name: Option<String>) -> Choice {
+    if kind == ListKind::AddToWorkspace {
+        Choice::AddToWorkspace { id: None, name }
+    } else {
+        Choice::CreateWorkspace { name }
+    }
+}
+
+fn add_pane_items(ws: &Workspace) -> Vec<Item> {
+    let panes = ws.addable_panes().into_iter();
+    panes
+        .map(|(source, title, place, icon)| Item {
+            title,
+            detail: Some(place),
+            keys: None,
+            icon,
+            status: None,
+            current: false,
+            choice: Choice::AddPane(source),
+        })
+        .collect()
+}
+
 fn go_to_items(ws: &Workspace) -> Vec<Item> {
     let mut items = session_items(ws);
+    items.extend(workspace_items(ws, |id| Choice::Workspace(id.to_owned())));
     for (index, host) in ws.hosts.iter().enumerate() {
         let model = host.handle.snapshot();
         for (session, view) in &model.views {
@@ -516,6 +602,7 @@ fn quick_switcher_items(ws: &Workspace) -> Vec<Item> {
     processes.sort_by_key(|p| std::cmp::Reverse(p.0));
     let mut items: Vec<Item> = processes.into_iter().map(|(_, item)| item).collect();
     items.extend(session_items(ws));
+    items.extend(workspace_items(ws, |id| Choice::Workspace(id.to_owned())));
     items.extend(panes);
     items
 }
@@ -760,7 +847,7 @@ impl Workspace {
     }
 
     pub fn open_list(&mut self, kind: ListKind, window: &mut Window, cx: &mut Context<Self>) {
-        let host = (kind == ListKind::Forwards).then(|| self.host().config.id.clone());
+        let host = (kind == ListKind::Forwards).then(|| self.focused_host().config.id.clone());
         self.open_host_list(kind, host, window, cx);
     }
 
@@ -779,6 +866,21 @@ impl Workspace {
             ListKind::FloatingPaneActions => floating_pane_items(self),
             ListKind::Activity => activity_items(self),
             ListKind::MoveToTab => move_items(self),
+            ListKind::Workspaces | ListKind::AddToWorkspace => {
+                let mut items = workspace_items(self, |id| match kind {
+                    ListKind::AddToWorkspace => Choice::AddToWorkspace {
+                        id: Some(id.to_owned()),
+                        name: None,
+                    },
+                    _ => Choice::Workspace(id.to_owned()),
+                });
+                items.push(new_workspace_item(
+                    "New Workspace".into(),
+                    new_workspace_choice(kind, None),
+                ));
+                items
+            }
+            ListKind::AddPane => add_pane_items(self),
             ListKind::Hosts => host_items(self),
             ListKind::RemoveHost => removable_hosts(self),
             ListKind::Forwards => host
@@ -818,6 +920,40 @@ impl Workspace {
         if let ListKind::Directory { .. } = kind {
             self.list_directory(String::new(), cx);
         }
+        cx.notify();
+    }
+
+    /// Fill Add Pane as sessions' tabs arrive, keeping what's typed.
+    pub(super) fn refresh_add_pane(&mut self, cx: &mut Context<Self>) {
+        if self.list_kind() != Some(ListKind::AddPane) {
+            return;
+        }
+        let items = add_pane_items(self);
+        let Some(Overlay::List(list)) = &mut self.overlay else {
+            return;
+        };
+        let known = list.items.iter().map(|item| &item.choice);
+        if known.eq(items.iter().map(|item| &item.choice)) {
+            return;
+        }
+        let selected = list.selected;
+        list.items = items;
+        let query = list.input.read(cx).text();
+        list.shown = if query.is_empty() {
+            (0..list.items.len()).collect()
+        } else {
+            let details = |item: &Item| item.detail.clone().unwrap_or_default();
+            let mut shown = fuzzy::rank(query, list.items.iter().map(|i| i.title.as_str()));
+            let details: Vec<_> = list.items.iter().map(details).collect();
+            let more = fuzzy::rank(query, details.iter().map(String::as_str));
+            shown.extend(
+                more.into_iter()
+                    .filter(|i| !shown.contains(i))
+                    .collect::<Vec<_>>(),
+            );
+            shown
+        };
+        list.selected = selected.min(list.shown.len().saturating_sub(1));
         cx.notify();
     }
 
@@ -886,6 +1022,19 @@ impl Workspace {
                 list.scroll.scroll_to_item(0);
                 if list.kind == ListKind::Commands {
                     Self::offer_typed_host(list, query, &known);
+                }
+                if matches!(list.kind, ListKind::Workspaces | ListKind::AddToWorkspace) {
+                    // The last item makes a new one, by the name typed.
+                    let name = Some(query.trim().to_owned()).filter(|name| !name.is_empty());
+                    let title = name.as_ref().map_or_else(
+                        || "New Workspace".to_owned(),
+                        |name| format!("New workspace “{name}”"),
+                    );
+                    let index = list.items.len() - 1;
+                    list.items[index] =
+                        new_workspace_item(title, new_workspace_choice(list.kind, name));
+                    list.shown.retain(|i| *i != index);
+                    list.shown.push(index);
                 }
                 if list.kind == ListKind::Sessions && !query.trim().is_empty() {
                     let name = query.trim().to_owned();
@@ -990,7 +1139,7 @@ impl Workspace {
     /// The paths chosen last on this host, as list items: directories for Go to Directory,
     /// files too for Insert Path.
     fn recent_path_items(&self, files: bool) -> Vec<Item> {
-        let host = &self.host().config.id;
+        let host = &self.focused_host().config.id;
         self.state
             .recent_paths
             .get(host)
@@ -1017,7 +1166,7 @@ impl Workspace {
 
     /// Put `path` first among this host's recent paths.
     fn remember_path(&mut self, path: &str, directory: bool, cx: &mut Context<Self>) {
-        let host = self.host().config.id.clone();
+        let host = self.focused_host().config.id.clone();
         let entry = if directory {
             format!("{}/", path.trim_end_matches('/'))
         } else {
@@ -1153,7 +1302,14 @@ impl Workspace {
                     target.update(cx, |input, cx| input.set_text(address, cx));
                 }
             }
+            Choice::Workspace(id) => self.open_workspace(&id),
+            Choice::CreateWorkspace { name } => {
+                self.new_workspace(name, cx);
+            }
+            Choice::AddPane(source) => self.pane_picked(source, window, cx),
+            Choice::AddToWorkspace { id, name } => self.workspace_picked(id, name, window, cx),
             Choice::CreateSession { label } => {
+                self.switch_host(self.active, cx);
                 self.hosts[self.active].handle.send(HostCommand::CreateSession {
                     label: Some(label),
                     reply: None,
@@ -1258,6 +1414,11 @@ impl Workspace {
             return;
         };
         let target = target.clone();
+        if let RenameTarget::Workspace(id) = target {
+            self.rename_workspace(&id, label, window, cx);
+            self.close_overlay(window, cx);
+            return;
+        }
         let Some(session) = self.model().selected else {
             return;
         };
@@ -1274,6 +1435,7 @@ impl Workspace {
                 "session.set_block_label",
                 json!({"session_id": session, "block_id": id, "label": label}),
             ),
+            RenameTarget::Workspace(_) => unreachable!("handled above"),
         };
         self.host().handle.call(method, payload);
         self.close_overlay(window, cx);
@@ -1287,6 +1449,7 @@ impl Workspace {
                 RenameTarget::Session(id) => format!("session {id}"),
                 RenameTarget::Window(id) => format!("tab {id}"),
                 RenameTarget::Block(id) => format!("pane {id}"),
+                RenameTarget::Workspace(id) => format!("workspace {id}"),
             }),
             _ => None,
         }
@@ -1388,6 +1551,7 @@ impl Workspace {
             }
             Confirm::Close(target) => self.close_now(target),
             Confirm::ResetShortcut { action, from } => self.reset_now(&action, Some(from), cx),
+            Confirm::DeleteWorkspace { id } => self.delete_workspace(&id, cx),
             Confirm::RestartServer => self.restart_server(cx),
             Confirm::OpenFile(uri) => {
                 self.finish_file_open(super::quick_look::Shown::Opener(uri), cx)
@@ -1963,6 +2127,7 @@ impl Workspace {
                     RenameTarget::Session(_) => "Rename Session",
                     RenameTarget::Window(_) => "Rename Tab",
                     RenameTarget::Block(_) => "Rename Pane",
+                    RenameTarget::Workspace(_) => "Rename Workspace",
                 };
                 div()
                     .flex()

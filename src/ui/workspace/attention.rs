@@ -169,6 +169,10 @@ impl Workspace {
 
     /// The pane is on screen: its host, session and tab are showing.
     fn on_screen(&self, host: usize, session: &str, block: &str, model: &HostModel) -> bool {
+        if self.workspace_open() {
+            let shown = self.workspace_panes().into_iter();
+            return shown.into_iter().any(|(h, _, b)| h == host && b == block);
+        }
         host == self.active
             && model.selected.as_deref() == Some(session)
             && model
@@ -290,17 +294,22 @@ impl Workspace {
             }
         }
         // What's on screen in a focused window has been seen.
-        if focused
-            && let Some(model) = models.get(self.active)
+        let mut seen = Vec::new();
+        if !focused {
+        } else if self.workspace_open() {
+            seen = self.workspace_panes();
+        } else if let Some(model) = models.get(self.active)
             && let Some(session) = model.selected.clone()
             && let Some(window_view) = model.view().and_then(|v| v.active_window())
         {
-            for block in window_view.blocks().filter_map(|b| b.block_id.clone()) {
-                if self.tracker.seen(&(self.active, block.clone()))
-                    && let Some(notifier) = &self.notifier
-                {
-                    notifier.withdraw(note_key(self.active, &session, &block));
-                }
+            let blocks = window_view.blocks().filter_map(|b| b.block_id.clone());
+            seen.extend(blocks.map(|block| (self.active, session.clone(), block)));
+        }
+        for (host, session, block) in seen {
+            if self.tracker.seen(&(host, block.clone()))
+                && let Some(notifier) = &self.notifier
+            {
+                notifier.withdraw(note_key(host, &session, &block));
             }
         }
         if let Some(notifier) = &self.notifier {

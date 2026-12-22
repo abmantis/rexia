@@ -95,7 +95,8 @@ impl Workspace {
             }
             let host_id = &host.config.id;
             let snapshot;
-            let model = if index == self.active {
+            let active_host = index == self.active && !self.workspace_open();
+            let model = if active_host {
                 visible
             } else {
                 snapshot = host.handle.snapshot();
@@ -106,7 +107,6 @@ impl Workspace {
             }
             any_host = true;
             let collapsed = !spaces && self.state.sidebar.collapsed_hosts.contains(host_id);
-            let active_host = index == self.active;
             let host_surface = theme.sidebar;
             let status = match &model.connection {
                 crate::rex::host::Connection::Connected => None,
@@ -151,13 +151,16 @@ impl Workspace {
                                 } else {
                                     theme.text
                                 })
-                                .child(self.host_icon(host_id, active_host).unwrap_or_else(|| {
-                                    icon("device-desktop")
-                                        .flex_none()
-                                        .size(px(16.))
-                                        .text_color(theme.text_muted)
-                                        .into_any_element()
-                                }))
+                                .child(
+                                    self.host_icon(host_id, index == self.active)
+                                        .unwrap_or_else(|| {
+                                            icon("device-desktop")
+                                                .flex_none()
+                                                .size(px(16.))
+                                                .text_color(theme.text_muted)
+                                                .into_any_element()
+                                        }),
+                                )
                                 .child(
                                     div()
                                         .min_w_0()
@@ -679,9 +682,7 @@ impl Workspace {
                         d.on_mouse_down(MouseButton::Right, {
                             let id = window_id.clone();
                             cx.listener(move |ws, event: &gpui::MouseDownEvent, _, cx| {
-                                if index != ws.active {
-                                    ws.switch_host(index, cx);
-                                }
+                                ws.switch_host(index, cx);
                                 ws.open_tab_menu(id.clone(), event.position, cx);
                                 cx.stop_propagation();
                             })

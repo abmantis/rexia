@@ -124,7 +124,7 @@ impl Workspace {
     /// Built-in Tailscale's status, the newer of the report and live events; `None` when
     /// the server can't run it.
     pub fn tailscale_status(&self) -> Option<Value> {
-        let model = self.model();
+        let model = self.session_host().handle.snapshot();
         let report = match &self.server_report {
             ServerReportState::Ready(report) => Some(report),
             _ => None,
@@ -144,7 +144,7 @@ impl Workspace {
 
     /// Call a `server.tailscale.*` method; its answer, or the error, shows in the section.
     pub fn tailscale_call(&mut self, method: &'static str, args: Value, cx: &mut Context<Self>) {
-        let handle = self.host().handle.clone();
+        let handle = self.session_host().handle.clone();
         self.tailscale_error = None;
         self.tailscale_busy = Some(method);
         cx.notify();
@@ -241,12 +241,13 @@ impl Workspace {
 
     /// Whether the server can let this computer reach tailnet hosts through it.
     fn outbound_supported(&self) -> bool {
-        self.model().server_revision >= crate::rex::tailnet_relay::OUTBOUND_REVISION
+        self.session_host().handle.snapshot().server_revision
+            >= crate::rex::tailnet_relay::OUTBOUND_REVISION
     }
 
     /// Whether the server lets this computer reach tailnet hosts through it, for tests too.
     pub fn outbound_on(&self) -> bool {
-        self.model().tailscale_outbound
+        self.session_host().handle.snapshot().tailscale_outbound
     }
 
     /// Every enable applies `outbound`, so calls about something else pass it on as it is.

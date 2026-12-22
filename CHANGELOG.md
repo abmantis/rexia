@@ -15,9 +15,15 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with the host icons at its end, between New Session and Add Host, each marked with its
   programs' most urgent status, or swipe sideways on the sidebar. Turn it on in Settings ›
   Interface › Sidebar › Separate hosts into spaces.
-- Choose the sidebar's views, and their order, from a menu beside the host filter: Sessions
-  and Activity, each shown or hidden. It replaces the two Activity settings, whose choices
-  carry over.
+- Workspaces: put panes from any host's tabs side by side in one view. Each pane is live and
+  resized to fit there, and the tabs it comes from keep their layout, focus and zoom. Make
+  one with the plus in the sidebar's new Workspaces view, then add panes from the list, by
+  dragging a tab in, or with Add to Workspace in a pane's or tab's menu. Split, move, float,
+  zoom and resize panes as in a tab; closing one only takes it out of the workspace.
+  Workspaces are kept on this computer.
+- Choose the sidebar's views, and their order, from a menu beside the host filter:
+  Workspaces, Sessions and Activity, each shown or hidden. It replaces the two Activity
+  settings, whose choices carry over.
 
 ### Changed
 

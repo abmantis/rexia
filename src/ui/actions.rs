@@ -375,6 +375,49 @@ pub const ACTIONS: &[ActionDef] = &[
         "port forward forwarding tunnel localhost remote browser",
         []
     ),
+    // Workspaces
+    action!(
+        "client.workspace.new",
+        "New Workspace",
+        "Workspace",
+        "new workspace create panes hosts layout mix",
+        []
+    ),
+    action!(
+        "client.workspace.switch",
+        "Switch Workspace…",
+        "Workspace",
+        "go to workspace open panes hosts",
+        []
+    ),
+    action!(
+        "client.workspace.add_pane",
+        "Add Pane to Workspace…",
+        "Workspace",
+        "add pane workspace pick host tab",
+        []
+    ),
+    action!(
+        "client.workspace.delete",
+        "Delete Workspace…",
+        "Workspace",
+        "delete remove close workspace",
+        []
+    ),
+    action!(
+        "pane.add_to_workspace",
+        "Add to Workspace…",
+        "Pane",
+        "add this pane to a workspace",
+        []
+    ),
+    action!(
+        "pane.show_in_tab",
+        "Show in Its Tab",
+        "Pane",
+        "go to original tab session pane workspace",
+        []
+    ),
     // Tabs
     action!(
         "client.tab.new",
@@ -995,6 +1038,13 @@ pub const ACTIONS: &[ActionDef] = &[
         "View",
         "activity sidebar attention blocked done programs filter",
         [(&["ctrl+shift+."], None)]
+    ),
+    action!(
+        "client.sidebar.workspaces.toggle",
+        "Toggle Workspaces View",
+        "View",
+        "workspaces sidebar show hide",
+        []
     ),
 ];
 

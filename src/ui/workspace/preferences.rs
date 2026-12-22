@@ -2940,7 +2940,7 @@ impl Workspace {
                     ws.show_settings_section(section, window, cx)
                 }))
         };
-        let server_state = match &self.host().handle.snapshot().connection {
+        let server_state = match &self.session_host().handle.snapshot().connection {
             crate::rex::host::Connection::Connected => "Running",
             crate::rex::host::Connection::Connecting => "Connecting…",
             crate::rex::host::Connection::Disconnected(_) => "Not running",

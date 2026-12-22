@@ -212,6 +212,8 @@ pub enum Landing {
     NewTab(Option<String>),
     /// The pane goes beside this one, on this side.
     Beside { anchor: String, side: Side },
+    /// The tab's pane goes in the open workspace, on this side of this pane.
+    IntoWorkspace(Option<(String, Side)>),
     /// The session goes just before this one of its host's, or last.
     SessionBefore(Option<String>),
     /// The minimized window's chip goes just before this one, or last.
@@ -238,6 +240,41 @@ struct TabSpot {
     bounds: Bounds<Pixels>,
     /// Tabs listed down the sidebar rather than across the top or bottom.
     vertical: bool,
+}
+
+/// The side of `bounds` that `at`, inside it, is nearest.
+fn nearest_side(bounds: Bounds<Pixels>, at: Point<Pixels>) -> Side {
+    let x = (at.x - bounds.left()) / bounds.size.width.max(px(1.));
+    let y = (at.y - bounds.top()) / bounds.size.height.max(px(1.));
+    let sides = [
+        (1. - x, Side::Right),
+        (y, Side::Top),
+        (1. - y, Side::Bottom),
+    ];
+    let nearest =
+        sides.into_iter().fold(
+            (x, Side::Left),
+            |best, side| {
+                if side.0 < best.0 { side } else { best }
+            },
+        );
+    nearest.1
+}
+
+/// The half of `bounds` on `side`, where a pane dropped there goes.
+fn half(b: Bounds<Pixels>, side: Side) -> Bounds<Pixels> {
+    match side {
+        Side::Left => Bounds::new(b.origin, size(b.size.width / 2., b.size.height)),
+        Side::Right => Bounds::new(
+            point(b.origin.x + b.size.width / 2., b.origin.y),
+            size(b.size.width / 2., b.size.height),
+        ),
+        Side::Top => Bounds::new(b.origin, size(b.size.width, b.size.height / 2.)),
+        Side::Bottom => Bounds::new(
+            point(b.origin.x, b.origin.y + b.size.height / 2.),
+            size(b.size.width, b.size.height / 2.),
+        ),
+    }
 }
 
 impl Moving {
@@ -374,6 +411,16 @@ impl Workspace {
     /// Where a dragged session would go: before the first row whose middle is past the
     /// pointer, among its own host's rows.
     fn sidebar_landing(&self, list: &SidebarList, id: &str, at: Point<Pixels>) -> Option<Landing> {
+        if matches!(list, SidebarList::Tabs(..))
+            && self.workspace_open()
+            && self.area.contains(&at)
+            && !(self.reveal.sidebar && self.pointer_on_sidebar(at))
+        {
+            let mut panes = self.pane_rects().into_iter().rev();
+            let beside = panes.find(|(_, bounds)| bounds.contains(&at));
+            let beside = beside.map(|(anchor, bounds)| (anchor, nearest_side(bounds, at)));
+            return Some(Landing::IntoWorkspace(beside));
+        }
         if let SidebarList::Tabs(host, source) = list
             && !self.tabs_above()
         {
@@ -705,17 +752,7 @@ impl Workspace {
                 if anchor == *block {
                     return None;
                 }
-                let x = (at.x - rect.left()) / rect.size.width.max(px(1.));
-                let y = (at.y - rect.top()) / rect.size.height.max(px(1.));
-                let side = [
-                    (x, Side::Left),
-                    (1. - x, Side::Right),
-                    (y, Side::Top),
-                    (1. - y, Side::Bottom),
-                ]
-                .into_iter()
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|(_, side)| side)?;
+                let side = nearest_side(rect, at);
                 Some(Landing::Beside { anchor, side })
             }
         }
@@ -843,6 +880,10 @@ impl Workspace {
                         self.session_preview = None;
                     }
                 }
+            }
+            (Grab::SidebarTab(host, session, tab), Landing::IntoWorkspace(beside)) => {
+                self.session_preview = None;
+                self.tab_dropped(host, &session, &tab, beside, cx);
             }
             (
                 Grab::SidebarTab(_, source, window),
@@ -1011,6 +1052,21 @@ impl Workspace {
         .detach();
     }
 
+    /// Where a dropped pane will go.
+    fn drop_mark(&self, bounds: Bounds<Pixels>, theme: &Theme) -> AnyElement {
+        div()
+            .absolute()
+            .left(bounds.left())
+            .top(bounds.top())
+            .w(bounds.size.width)
+            .h(bounds.size.height)
+            .rounded(theme.radius())
+            .border_2()
+            .border_color(theme.primary)
+            .bg(theme.primary.opacity(0.18))
+            .into_any_element()
+    }
+
     /// The dragged thing under the pointer, and where it would land.
     pub(super) fn render_drag(&self, theme: &Theme, cx: &Context<Self>) -> Option<AnyElement> {
         let moving = self.moving.as_ref().filter(|m| m.active)?;
@@ -1026,7 +1082,18 @@ impl Workspace {
             {
                 return None;
             }
-            return self.render_sidebar_drag(&list, id, moving, theme);
+            let dragged = self.render_sidebar_drag(&list, id, moving, theme)?;
+            let into = match self.sidebar_landing(&list, id, moving.at) {
+                Some(Landing::IntoWorkspace(beside)) => Some(self.drop_mark(
+                    beside.map_or(self.area, |(anchor, side)| {
+                        half(self.pane_bounds(&anchor).unwrap_or(self.area), side)
+                    }),
+                    theme,
+                )),
+                _ => None,
+            };
+            let drag = div().absolute().top_0().left_0().size_full();
+            return Some(drag.children(into).child(dragged).into_any_element());
         }
         let model = self.model();
         let view = model.view()?;
@@ -1087,30 +1154,12 @@ impl Workspace {
                 .pane_rects()
                 .into_iter()
                 .find(|(id, _)| *id == anchor)
-                .map(|(_, b)| {
-                    let half = match side {
-                        Side::Left => Bounds::new(b.origin, size(b.size.width / 2., b.size.height)),
-                        Side::Right => Bounds::new(
-                            point(b.origin.x + b.size.width / 2., b.origin.y),
-                            size(b.size.width / 2., b.size.height),
-                        ),
-                        Side::Top => Bounds::new(b.origin, size(b.size.width, b.size.height / 2.)),
-                        Side::Bottom => Bounds::new(
-                            point(b.origin.x, b.origin.y + b.size.height / 2.),
-                            size(b.size.width, b.size.height / 2.),
-                        ),
-                    };
-                    mark(half)
-                        .rounded(theme.radius())
-                        .border_2()
-                        .border_color(theme.primary)
-                        .bg(theme.primary.opacity(0.18))
-                        .into_any_element()
-                }),
+                .map(|(_, bounds)| self.drop_mark(half(bounds, side), theme)),
             Some(
                 Landing::SessionBefore(_)
                 | Landing::ChipBefore(_)
                 | Landing::Corner(_)
+                | Landing::IntoWorkspace(_)
                 | Landing::TransferTab { .. },
             )
             | None => None,

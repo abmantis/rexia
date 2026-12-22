@@ -284,7 +284,7 @@ fn collect_panes(node: &Node, fallback: Rect, floating: &Option<String>, out: &m
     }
 }
 
-fn split_rects(split: &Split, rect: Rect) -> (Rect, Rect) {
+pub fn split_rects(split: &Split, rect: Rect) -> (Rect, Rect) {
     let ratio = split.ratio.clamp(0., 1.);
     if split.direction == "vertical" {
         (

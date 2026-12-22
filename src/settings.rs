@@ -108,6 +108,8 @@ pub enum SidebarBehavior {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SidebarView {
+    /// Layouts of panes from any host.
+    Workspaces,
     /// Each host's sessions and their tabs.
     Sessions,
     /// Programs that report a status.
@@ -117,6 +119,7 @@ pub enum SidebarView {
 impl SidebarView {
     pub fn title(self) -> &'static str {
         match self {
+            Self::Workspaces => "Workspaces",
             Self::Sessions => "Sessions",
             Self::Activity => "Activity",
         }
@@ -645,7 +648,11 @@ impl Default for InterfaceSettings {
     }
 }
 
-const DEFAULT_VIEWS: [SidebarViewEntry; 2] = [
+const DEFAULT_VIEWS: [SidebarViewEntry; 3] = [
+    SidebarViewEntry {
+        view: SidebarView::Workspaces,
+        shown: true,
+    },
     SidebarViewEntry {
         view: SidebarView::Sessions,
         shown: true,
@@ -978,6 +985,10 @@ pub struct State {
     /// The newest update the user dismissed; rexia doesn't offer it again, only a newer one.
     pub dismissed_update: Option<String>,
     pub sidebar: SidebarSettings,
+    /// Layouts of panes from any host, in the order the sidebar lists them.
+    pub workspaces: Vec<crate::panes::Workspace>,
+    /// The workspace on screen last, restored at launch; none when a session was.
+    pub last_workspace: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1251,6 +1262,7 @@ mod tests {
             views.filter(|e| e.shown).map(|e| e.view).collect()
         };
         let mut interface = InterfaceSettings::default();
+        interface.show_view(SidebarView::Workspaces, false);
         assert_eq!(shown(&interface), [SidebarView::Sessions]);
         interface.show_view(SidebarView::Activity, true);
         interface.move_view(SidebarView::Activity, 0);
@@ -1263,15 +1275,23 @@ mod tests {
         interface.show_view(SidebarView::Activity, true);
         assert_eq!(shown(&interface)[0], SidebarView::Activity);
         interface.sidebar_views.clear();
-        assert_eq!(shown(&interface), [SidebarView::Sessions]);
+        let defaults = [SidebarView::Workspaces, SidebarView::Sessions];
+        assert_eq!(shown(&interface), defaults);
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
         for (older, expected) in [
-            ("activity_view = true", vec![SidebarView::Activity]),
+            (
+                "activity_view = true",
+                vec![SidebarView::Workspaces, SidebarView::Activity],
+            ),
             (
                 "activity_below_sessions = true",
-                vec![SidebarView::Sessions, SidebarView::Activity],
+                vec![
+                    SidebarView::Workspaces,
+                    SidebarView::Sessions,
+                    SidebarView::Activity,
+                ],
             ),
         ] {
             std::fs::write(&path, format!("[interface]\n{older}\n")).unwrap();

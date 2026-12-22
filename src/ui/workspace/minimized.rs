@@ -188,7 +188,7 @@ impl Workspace {
             .blocks
             .iter()
             .filter_map(|block| block.block_id.as_deref())
-            .find_map(|id| self.mark_for(self.active, id, model.blocks.get(id)));
+            .find_map(|id| self.mark_for(self.pane_home(id).0, id, model.blocks.get(id)));
         let mark = status
             .map(|(state, badge)| activity_mark(state, badge, &self.status_motion(cx), theme));
         let colors = self
