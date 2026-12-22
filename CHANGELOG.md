@@ -18,6 +18,7 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The command palette, its lists, dialogs and Settings cast a wide soft shadow.
 - The space between panes and the sidebar's edge glow beside the pointer as you resize
   them, like a floating window's border.
 - With the pointer on or beside a pane header's title or buttons, a sidebar or tab strip

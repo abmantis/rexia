@@ -11,7 +11,7 @@ use crate::{
     },
     ui::{
         actions,
-        components::{dot, icon_button},
+        components::{dot, icon_button, soft_shadow},
         fuzzy,
         input::{InputEvent, TextInput},
         theme::Theme,
@@ -1699,7 +1699,6 @@ impl Workspace {
             .when(theme.popup_borders, |d| {
                 d.border(theme.border_width).border_color(theme.border)
             })
-            .when(theme.popup_shadows, |d| d.shadow_lg())
             .overflow_hidden()
             .font_family(theme.ui_font.clone())
             .text_color(theme.text);
@@ -1762,6 +1761,8 @@ impl Workspace {
                         .id("overlay-panel")
                         // Clicks inside the panel don't reach the scrim.
                         .on_click(|_, _, cx| cx.stop_propagation())
+                        .relative()
+                        .child(soft_shadow(theme.radius_large(), 0.6, theme))
                         .child(content),
                 )
                 .into_any_element(),

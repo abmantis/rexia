@@ -2,8 +2,8 @@
 //! filled with the primary color when active, corners and borders as Noctalia configures.
 use super::{icons::icon, theme::Theme};
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Hsla, SharedString, Stateful, Window, div,
-    prelude::*, px,
+    AnyElement, App, ClickEvent, Div, ElementId, Hsla, Pixels, SharedString, Stateful, Window,
+    canvas, div, prelude::*, px,
 };
 
 pub type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -115,6 +115,35 @@ pub fn card(theme: &Theme) -> Div {
         .when(theme.card_borders, |d| {
             d.border(theme.border_width).border_color(theme.border)
         })
+}
+
+/// How far a soft shadow reaches, and how far below what casts it that falls.
+const SHADOW_REACH: f32 = 140.;
+const SHADOW_DROP: f32 = 12.;
+
+/// A wide soft shadow around the element it's in, rounded by `radius` as that is. It falls
+/// only outside, so what's translucent isn't darkened. `strength` is how dark it is where
+/// it's darkest, less so in a light theme. Paint it before the element's surface.
+pub fn soft_shadow(radius: Pixels, strength: f32, theme: &Theme) -> impl IntoElement + use<> {
+    let shade = gpui::black().opacity(if theme.dark {
+        strength
+    } else {
+        strength * 0.45
+    });
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            window.paint_quad(gpui_wgpu::outer_shadow(
+                bounds,
+                radius,
+                px(SHADOW_DROP),
+                px(SHADOW_REACH),
+                shade,
+            ));
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 pub fn into_any(element: impl IntoElement) -> AnyElement {

@@ -4,7 +4,7 @@
 use super::{Workspace, edge_glow::EdgeGlow, header_reveal::HeaderReveal, motion};
 use crate::{
     settings::{PaneStyle, SidebarBehavior, SidebarEdge},
-    ui::theme::Theme,
+    ui::{components::soft_shadow, theme::Theme},
 };
 use gpui::{
     AnimationExt as _, AnyElement, BorderStyle, Bounds, Context, Corners, Edges, Pixels, Point,
@@ -20,9 +20,6 @@ const SLACK: f32 = 12.;
 const GLOW_ROOM: f32 = 8.;
 /// How far the pointer moves along the edge before the glow is aimed again.
 pub(super) const GLOW_STEP: f32 = 2.;
-/// How far a floating sidebar's shadow reaches, and how far below it that falls.
-const SHADOW_REACH: f32 = 140.;
-const SHADOW_DROP: f32 = 12.;
 
 /// The floating sidebar sliding in from its edge or back out to it.
 #[derive(Clone, Copy, Debug)]
@@ -406,21 +403,7 @@ impl Workspace {
             Corners::all(radius),
         );
         // Always shadowed, whatever popups do: it's what shows the sidebar floats.
-        let shade = gpui::black().opacity(if theme.dark { 0.8 } else { 0.35 });
-        let shadow = canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                window.paint_quad(gpui_wgpu::outer_shadow(
-                    bounds,
-                    radius,
-                    px(SHADOW_DROP),
-                    px(SHADOW_REACH),
-                    shade,
-                ));
-            },
-        )
-        .absolute()
-        .inset_0();
+        let shadow = soft_shadow(radius, 0.8, theme);
         let panel = div()
             .absolute()
             .map(|d| match edge {
