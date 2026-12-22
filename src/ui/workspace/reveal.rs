@@ -329,6 +329,13 @@ impl Workspace {
         tab_height + 16.
     }
 
+    /// The floating sidebar's radius. It lies over the corners of the panes, so it takes
+    /// their curve, or one inside it where the panes sit nearer the window's edge.
+    fn float_radius(&self, theme: &Theme) -> Pixels {
+        let inside = px((FLOAT_MARGIN - self.pane_gap()).max(0.));
+        (theme.radius() - inside).max(theme.radius_small())
+    }
+
     /// The sidebar floating over the panes, inset from its edge, as a panel. It slides in
     /// from the edge fading in, and back out fading away; the blur behind it fades too.
     pub(super) fn render_floating_sidebar(
@@ -341,7 +348,7 @@ impl Workspace {
     ) -> AnyElement {
         let margin = px(FLOAT_MARGIN);
         let edge = self.settings.interface.sidebar_edge;
-        let radius = theme.radius_large();
+        let radius = self.float_radius(theme);
         let panel = div()
             .id("sidebar-float")
             .occlude()
