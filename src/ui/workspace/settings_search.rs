@@ -155,13 +155,13 @@ impl Workspace {
         let entry = index::find(path).ok_or("Unknown setting")?;
         let path = entry.path.as_str();
         let settings = index::set(&self.settings, path, value)?;
-        let label = settings.client_label.clone();
+        let label = crate::settings::client_name(settings.client_label.as_deref());
         self.update_settings(|current| *current = settings, cx);
         if path == "client_label" {
-            self.identity.label = label.clone();
+            self.identity.label = Some(label.clone());
             for host in &self.hosts {
                 host.handle
-                    .send(crate::rex::host::HostCommand::SetLabel(label.clone()));
+                    .send(crate::rex::host::HostCommand::SetLabel(Some(label.clone())));
             }
         }
         if path == "ssh_agent" {

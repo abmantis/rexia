@@ -866,10 +866,11 @@ impl Workspace {
             .filter(|f| !f.is_empty())
             .collect();
         if label != self.settings.client_label {
+            let name = crate::settings::client_name(label.as_deref());
             for host in &self.hosts {
-                host.handle.send(HostCommand::SetLabel(label.clone()));
+                host.handle.send(HostCommand::SetLabel(Some(name.clone())));
             }
-            self.identity.label = label.clone();
+            self.identity.label = Some(name);
         }
         if label == self.settings.client_label
             && font == self.settings.terminal.font_family

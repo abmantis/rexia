@@ -12,6 +12,11 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A public binary cache for Nix, so `nix run` can download Rexia for x86_64 and
   aarch64 instead of compiling it. The README has the setup.
 
+### Fixed
+
+- Rexia names itself after this computer in `rex client ls` until you choose a
+  client label in Settings › Client & Hosts, instead of showing no label.
+
 ## [0.9.0] - 2026-12-21
 
 ### Added

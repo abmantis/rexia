@@ -821,6 +821,14 @@ impl NotificationSettings {
     }
 }
 
+/// The name Rexia gives itself on a server: the chosen label, or this computer's hostname.
+pub fn client_name(label: Option<&str>) -> String {
+    label
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .map_or_else(hostname, str::to_owned)
+}
+
 /// User configuration, saved as TOML in `$XDG_CONFIG_HOME/rexia/settings.toml`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -829,7 +837,7 @@ pub struct Settings {
     /// Local image paths keyed by stable host ID; never sent to the Rex server.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub host_icons: std::collections::BTreeMap<String, PathBuf>,
-    /// The label this client shows in `rex client ls`.
+    /// The label this client shows in `rex client ls`. Unset means this computer's hostname.
     pub client_label: Option<String>,
     /// Whether other clients, such as `rex do` on any connected host, may perform rexia's
     /// actions (`client.perform`). Off unless the user turns it on.
@@ -1037,6 +1045,13 @@ fn write_toml<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unlabeled_clients_go_by_the_hostname() {
+        assert_eq!(client_name(Some(" studio ")), "studio");
+        assert_eq!(client_name(None), hostname());
+        assert_eq!(client_name(Some("  ")), hostname());
+    }
 
     #[test]
     fn round_trips_and_fills_missing_fields() {

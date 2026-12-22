@@ -409,7 +409,9 @@ impl Workspace {
         crate::rex::ssh_agent::choose(settings.ssh_agent.clone());
         apply_global_settings(&settings, cx);
         let identity = Identity {
-            label: settings.client_label.clone(),
+            label: Some(crate::settings::client_name(
+                settings.client_label.as_deref(),
+            )),
             ..Default::default()
         };
         let active = state
