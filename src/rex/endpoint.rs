@@ -281,15 +281,23 @@ fn spawn_ssh(target: &SshTarget) -> Result<(SshStream, Stderr)> {
     ))
 }
 
-/// Whether a handshake failed because the other end closed before answering.
+/// Whether a handshake failed because the other end closed before answering: as it was read,
+/// or already as it was sent.
 fn quiet_close(error: &tokio_tungstenite::tungstenite::Error) -> bool {
+    use std::io::ErrorKind;
     use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
     matches!(
         error,
         Error::Protocol(ProtocolError::HandshakeIncomplete)
             | Error::ConnectionClosed
             | Error::AlreadyClosed
-    ) || matches!(error, Error::Io(e) if e.kind() == std::io::ErrorKind::UnexpectedEof)
+    ) || matches!(
+        error,
+        Error::Io(e) if matches!(
+            e.kind(),
+            ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+        )
+    )
 }
 
 /// A refusal ssh won't get past by trying again: the host's key isn't trusted, or the host
@@ -569,7 +577,18 @@ async fn open(endpoint: &Endpoint, path: &str, protocol: &str) -> Result<Socket>
 
 #[cfg(test)]
 mod tests {
-    use super::{Endpoint, Keepalive, io};
+    use super::{Endpoint, Keepalive, io, quiet_close};
+
+    #[test]
+    fn a_close_before_answering_is_quiet_however_it_shows() {
+        use std::io::ErrorKind;
+        use tokio_tungstenite::tungstenite::Error;
+        let quiet = |kind: ErrorKind| quiet_close(&Error::Io(kind.into()));
+        // Which one depends on whether the request was written before the close.
+        assert!(quiet(ErrorKind::UnexpectedEof));
+        assert!(quiet(ErrorKind::BrokenPipe));
+        assert!(!quiet(ErrorKind::ConnectionRefused));
+    }
 
     #[test]
     fn plain_addresses_off_this_computer_and_the_tailnet_are_unencrypted() {
