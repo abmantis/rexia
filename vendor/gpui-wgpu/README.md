@@ -30,6 +30,9 @@ tab strip, pane headers and floating panes. A frame can have several.
 
 `src/shaders.wgsl` changes:
 
+- `edge_glow` draws light along part of a rounded border, for quads made by the
+  function of that name in `src/edge_glow.rs`. rexia uses it where a floating
+  window's edge can be dragged.
 - `border_edge_exponent` raises the coverage of a light border's antialiased pixels.
   Blending on gamma-encoded colors dims them, which made rounded corners look
   thinner than straight edges. `tests/border_corners.rs` compares the two.

@@ -4,12 +4,12 @@
 use super::{Drag, Workspace, floating_layout, motion::HoverFade};
 use crate::{
     rex::view::{self, Rect},
-    ui::{terminal::outside, theme::Theme},
+    ui::theme::Theme,
 };
 use gpui::{
-    AnyElement, BorderStyle, Bounds, Context, CursorStyle, Hsla, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, Pixels, Point, SharedString, Window, canvas, div, outline,
-    point, prelude::*, px, relative,
+    AnyElement, Bounds, Context, CursorStyle, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, SharedString, Window, canvas, div, point, prelude::*, px,
+    relative,
 };
 use std::time::{Duration, Instant};
 
@@ -22,20 +22,12 @@ const MIN_PANE_HEIGHT: f32 = 110.;
 /// How long to show new bounds while waiting for the server to take them.
 const PENDING: Duration = Duration::from_secs(1);
 
-/// How far the bloom reaches out of the window, and the share of that it reaches in.
-const BLOOM: f32 = 22.;
-const BLOOM_INWARD: f32 = 0.45;
-/// The bloom is this many strokes over each other, each wider than the last.
-const BLOOM_STROKES: usize = 12;
-const BLOOM_OPACITY: f32 = 0.066;
-const LINE_OPACITY: f32 = 0.95;
+/// How far the light on the border reaches to either side.
+const BLOOM: f32 = 30.;
 /// How far from the pointer the light has mostly faded, and the most that is of the
 /// window's size, which keeps the opposite edge of a small one dark.
-const SPREAD: f32 = 110.;
+const SPREAD: f32 = 120.;
 const SPREAD_SHARE: f32 = 0.28;
-/// The light fades to nothing over this many spreads, in this many steps.
-const FADE_REACH: f32 = 2.;
-const FADE_STEPS: usize = 40;
 
 /// The edges a handle moves: one, or two at a corner.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -307,7 +299,17 @@ impl Workspace {
                 |_, _, _| (),
                 move |bounds, _, window, _| {
                     let center = hover.lit.nearest(bounds, hover.at);
-                    paint_glow(bounds, radius, center, color, level, window)
+                    let spread = bounds
+                        .size
+                        .map(|length| (length * SPREAD_SHARE).clamp(px(BLOOM), px(SPREAD)));
+                    window.paint_quad(gpui_wgpu::edge_glow(
+                        bounds,
+                        radius,
+                        center,
+                        spread,
+                        px(BLOOM),
+                        color.opacity(level),
+                    ));
                 },
             )
             .absolute()
@@ -382,82 +384,6 @@ impl Workspace {
     }
 }
 
-/// A bright line along the window's edge, and strokes over it that widen as they add up to
-/// less, which makes light falling off either side. GPUI has no radial gradient to fade it
-/// away from `center`, so it's drawn in rings around there, each dimmer than the last.
-fn paint_glow(
-    bounds: Bounds<Pixels>,
-    radius: Pixels,
-    center: Point<Pixels>,
-    color: Hsla,
-    level: f32,
-    window: &mut Window,
-) {
-    let stroke = |outward: Pixels, inward: Pixels, opacity: f32| {
-        let radius = if radius > px(0.) {
-            radius + outward
-        } else {
-            px(0.)
-        };
-        let stroke = outline(
-            bounds.dilate(outward),
-            color.opacity(opacity * level),
-            BorderStyle::Solid,
-        );
-        stroke.border_widths(outward + inward).corner_radii(radius)
-    };
-    let mut strokes: Vec<_> = (1..=BLOOM_STROKES)
-        .map(|index| {
-            let reach = BLOOM * (index as f32 / BLOOM_STROKES as f32).powf(1.6);
-            stroke(px(reach), px(reach * BLOOM_INWARD), BLOOM_OPACITY)
-        })
-        .collect();
-    strokes.push(stroke(px(0.), px(1.5), LINE_OPACITY));
-
-    let lit = bounds.dilate(px(BLOOM));
-    let unlit = Bounds::from_corners(
-        bounds.origin + point(px(BLOOM), px(BLOOM)),
-        bounds.bottom_right() - point(px(BLOOM), px(BLOOM)),
-    );
-    let spread = |length: Pixels| (length * SPREAD_SHARE).clamp(px(BLOOM), px(SPREAD));
-    let (across, down) = (spread(bounds.size.width), spread(bounds.size.height));
-    // The rings meet on device pixels, as masks grow to cover any they touch.
-    let scale = window.scale_factor();
-    let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
-    let ring = |step: usize| {
-        let reach = FADE_REACH * step as f32 / FADE_STEPS as f32;
-        let half = point(across * reach, down * reach);
-        let (from, to) = (center - half, center + half);
-        Bounds::from_corners(
-            point(snap(from.x), snap(from.y)),
-            point(snap(to.x), snap(to.y)),
-        )
-    };
-    let inside = point(px(0.25 / scale), px(0.25 / scale));
-    for step in 0..FADE_STEPS {
-        let light = fade(FADE_REACH * (step as f32 + 0.5) / FADE_STEPS as f32);
-        let tiles = outside(ring(step + 1), ring(step));
-        for tile in tiles.into_iter().filter(|tile| {
-            tile.intersects(&lit)
-                && !(unlit.contains(&tile.origin) && unlit.contains(&tile.bottom_right()))
-        }) {
-            let mask = Bounds::from_corners(tile.origin + inside, tile.bottom_right() - inside);
-            window.with_content_mask(Some(gpui::ContentMask { bounds: mask }), |window| {
-                for stroke in &strokes {
-                    let mut stroke = stroke.clone();
-                    stroke.border_color = stroke.border_color.opacity(light);
-                    window.paint_quad(stroke);
-                }
-            });
-        }
-    }
-}
-
-/// How much light is left this many spreads from the pointer.
-fn fade(distance: f32) -> f32 {
-    (-distance * distance).exp()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,13 +421,6 @@ mod tests {
         let corner = sides(false, true, false, true);
         assert_near(resize(corner, 9., 9.), 0.2, 0.2, 0.8, 0.8);
         assert_near(resize(corner, -9., -9.), 0.2, 0.2, 0.1, 0.2);
-    }
-
-    #[test]
-    fn the_far_side_of_a_window_stays_dark() {
-        assert_eq!(fade(0.), 1.);
-        assert!(fade(FADE_REACH) < 0.02, "it ends without a visible step");
-        const { assert!(1. / SPREAD_SHARE > FADE_REACH) };
     }
 
     #[test]

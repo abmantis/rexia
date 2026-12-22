@@ -570,6 +570,10 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
 
     let quad = load_quad(input.quad_id);
 
+    if (is_edge_glow(quad.border_color)) {
+        return edge_glow(input.position.xy, quad, input.background_solid);
+    }
+
     let background_color = gradient_color(quad.background, input.position.xy, quad.bounds,
         input.background_solid, input.background_color0, input.background_color1);
 
@@ -893,6 +897,45 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
 
     return blend_color(color,
                        pow(saturate(antialias_threshold - outer_sdf), edge_exponent));
+}
+
+// Rexia: whether a quad asks for an edge glow; see `edge_glow.rs`.
+fn is_edge_glow(marker: Hsla) -> bool {
+    return abs(marker.h - 0.1618034) < 1e-5 && abs(marker.s - 0.314159) < 1e-5;
+}
+
+// Rexia: light on a rounded rectangle's border, around its brightest point.
+fn edge_glow(position: vec2<f32>, quad: Quad, color: vec4<f32>) -> vec4<f32> {
+    let reach = quad.corner_radii.bottom_left;
+    let radius = quad.corner_radii.top_left;
+    let brightest = quad.bounds.origin +
+        vec2<f32>(quad.corner_radii.top_right, quad.corner_radii.bottom_right);
+    let spread = vec2<f32>(quad.border_widths.top, quad.border_widths.right);
+
+    var border = quad.bounds;
+    border.origin += reach;
+    border.size -= 2.0 * reach;
+    // The line lies just inside the border, a thirtieth of the reach thick.
+    let unit = reach / 30.0;
+    let distance = abs(quad_sdf(position, border, Corners(radius, radius, radius, radius)) +
+        0.5 * unit);
+    if (distance >= reach) {
+        return vec4<f32>(0.0);
+    }
+
+    let along = length((position - brightest) / spread);
+    let line = 0.85 * exp(-pow(distance / unit, 2.0)) * exp(-along * along);
+    // Two falls of light, a tight one and a wide one, that both reach nothing at the end.
+    let end = 1.0 - pow(distance / reach, 2.0);
+    let bloom = (0.26 * exp(-distance / (3.0 * unit)) + 0.17 * exp(-distance / (9.0 * unit))) *
+        end * end * exp(-1.6 * along * along);
+    let light = 1.0 - (1.0 - line) * (1.0 - bloom);
+
+    // Faint light has few levels of color to fade through; noise finer than one hides them.
+    let noise = fract(52.9829189 * fract(dot(position, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+    let alpha = light * color.a;
+    let dithered = alpha + noise * 1.5 / 255.0 * saturate(alpha * 128.0);
+    return blend_color(vec4<f32>(color.rgb, 1.0), saturate(dithered));
 }
 
 // Rexia: the exponent for the coverage of a border's antialiased pixels.
