@@ -5,7 +5,8 @@ mod common;
 
 use common::{Harness, Sessions};
 use gpui::{
-    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point, point, px,
+    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
+    ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px,
 };
 use rexia::{
     noctalia::{NoctaliaTheme, Palette},
@@ -38,6 +39,18 @@ fn click(h: &mut Harness, at: Point<Pixels>) {
         modifiers: Modifiers::default(),
         click_count: 1,
     }));
+}
+
+/// Turn a mouse wheel toward the user by `lines`.
+fn wheel(h: &mut Harness, at: Point<Pixels>, lines: f32) {
+    h.input(PlatformInput::Scroll(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Lines(point(0., -lines)),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    }));
+    h.pump();
 }
 
 fn theme(h: &mut Harness) -> Theme {
@@ -260,4 +273,47 @@ fn the_interface_takes_another_theme_in_light_mode() {
     h.pump();
     assert_eq!(theme(&mut h).background, background("Catppuccin Latte"));
     assert!(!theme(&mut h).dark);
+}
+
+#[test]
+fn a_mouse_wheel_scrolls_a_strip_then_the_page() {
+    let Some(address) = common::server() else {
+        return;
+    };
+    let control = common::connect(&address);
+    let sessions = Sessions::create(&control, "rexia-theme-wheel");
+    // Short enough that the page scrolls too.
+    let mut h = Harness::open(&address, &sessions.ids[0], 1280., 420.);
+    h.run("client.settings", Value::Null);
+    let window = h.window;
+    h.cx.update(|cx| {
+        window
+            .update(cx, |ws, window, cx| {
+                ws.show_settings_section(SettingsSection::Themes, window, cx)
+            })
+            .unwrap()
+    });
+    h.pump();
+    let strip = |ws: &rexia::ui::workspace::Workspace| ws.element_bounds("theme-strip:interface");
+    let chosen = |h: &mut Harness| h.workspace(|ws| ws.settings.themes.interface.clone());
+
+    let first = card(&mut h, "interface", 0);
+    let before = h.wait_ui("the strip", strip);
+    wheel(&mut h, first, 1000.);
+    h.screenshot("themes-wheel");
+    assert_eq!(h.wait_ui("the strip", strip), before, "the page stays put");
+    // Noctalia's card has scrolled away, so its place holds a theme.
+    click(&mut h, first);
+    assert!(chosen(&mut h).is_some(), "the strip scrolled");
+
+    // At the strip's end, the wheel goes on to the page.
+    wheel(&mut h, first, 3.);
+    let after = h.wait_ui("the strip", strip);
+    assert!(after.top() < before.top(), "the page scrolled");
+
+    // Back the other way, the strip returns to its start.
+    let first = card(&mut h, "interface", 0);
+    wheel(&mut h, first, -1000.);
+    click(&mut h, first);
+    assert_eq!(chosen(&mut h), None, "Noctalia's card is back");
 }

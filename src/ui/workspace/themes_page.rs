@@ -14,8 +14,8 @@ use crate::{
     ui::theme::{Theme, color},
 };
 use gpui::{
-    AnyElement, Context, FontWeight, PathPromptOptions, SharedString, Stateful, Window, div,
-    prelude::*, px,
+    AnyElement, Context, FontWeight, PathPromptOptions, ScrollDelta, ScrollEvent, ScrollHandle,
+    SharedString, Stateful, Window, div, prelude::*, px,
 };
 
 /// Cards a strip shows at most; a search finds the rest.
@@ -266,6 +266,7 @@ impl Workspace {
                 preview: interface_preview,
             },
             &found,
+            page,
             theme,
             cx,
         ));
@@ -289,6 +290,7 @@ impl Workspace {
                 preview: terminal_preview,
             },
             &found,
+            page,
             theme,
             cx,
         ));
@@ -348,6 +350,7 @@ impl Workspace {
         &self,
         groups: ModeGroups,
         found: &[&ColorTheme],
+        page: &SettingsPage,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
@@ -370,7 +373,7 @@ impl Workspace {
             theme,
             cx,
         );
-        let dark_strip = self.theme_strip(dark, preview, found, theme, cx);
+        let dark_strip = self.theme_strip(dark, preview, found, page, theme, cx);
         if !by_mode {
             return vec![settings_group(
                 Some(heading),
@@ -378,7 +381,7 @@ impl Workspace {
                 theme,
             )];
         }
-        let light_strip = self.theme_strip(light, preview, found, theme, cx);
+        let light_strip = self.theme_strip(light, preview, found, page, theme, cx);
         vec![
             settings_group(Some(dark_heading), vec![toggle, dark_strip], theme),
             settings_group(Some(light_heading), vec![light_strip], theme),
@@ -391,6 +394,7 @@ impl Workspace {
         target: Target,
         noctalia: Preview,
         found: &[&ColorTheme],
+        page: &SettingsPage,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -431,6 +435,7 @@ impl Workspace {
             );
         }
         let hidden = found.len().saturating_sub(shown.len());
+        let scroll = page.theme_strips[target as usize].clone();
         div()
             .relative()
             .flex()
@@ -445,6 +450,13 @@ impl Workspace {
                     .py(px(10.))
                     .overflow_x_scroll()
                     .restrict_scroll_to_axis()
+                    .track_scroll(&scroll)
+                    .on_scroll(cx.listener(move |_, event, window, cx| {
+                        if scroll_strip_with_wheel(&scroll, event, window) {
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
                     .children(cards),
             )
             .when(hidden > 0, |d| {
@@ -513,6 +525,26 @@ impl Workspace {
         self.apply_theme(theme, cx);
         cx.notify();
     }
+}
+
+/// A mouse wheel only turns one way, so over a strip it moves the cards sideways. Returns
+/// false when the strip has no further to go, which leaves the wheel to the page. Touchpads
+/// scroll both ways and keep their own axis.
+fn scroll_strip_with_wheel(scroll: &ScrollHandle, event: &ScrollEvent, window: &Window) -> bool {
+    let ScrollDelta::Lines(lines) = event.delta else {
+        return false;
+    };
+    if lines.x != 0. {
+        return false;
+    }
+    let mut offset = scroll.offset();
+    let before = offset.x;
+    offset.x = (before + window.line_height() * lines.y).clamp(-scroll.max_offset().x, px(0.));
+    if offset.x == before {
+        return false;
+    }
+    scroll.set_offset(offset);
+    true
 }
 
 #[cfg(test)]

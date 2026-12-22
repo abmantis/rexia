@@ -131,6 +131,8 @@ pub struct SettingsPage {
     pub(super) theme_filter: Entity<TextInput>,
     /// Every theme, read when the Themes page opens.
     pub(super) themes: Vec<crate::themes::Theme>,
+    /// How far each of the Themes page's strips is scrolled.
+    pub(super) theme_strips: [gpui::ScrollHandle; 4],
     pub(super) search: Entity<TextInput>,
     pub(super) setting_value: Entity<TextInput>,
     pub(super) setting_target: Option<String>,
@@ -560,6 +562,7 @@ impl Workspace {
             shortcut_filter,
             theme_filter,
             themes: Vec::new(),
+            theme_strips: Default::default(),
             search,
             setting_value,
             setting_target: None,

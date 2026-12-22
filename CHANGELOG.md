@@ -11,6 +11,8 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Terminal backgrounds no longer poke out past a pane's rounded corners when its
   padding is narrower than the corner.
+- The mouse wheel scrolls the strips of theme cards in Settings › Themes. At either
+  end of a strip, it scrolls the page.
 
 ## [0.10.0] - 2026-12-22
 
