@@ -4,7 +4,8 @@
 //! Restart Server; they apply from the next restart.
 use super::{
     Workspace,
-    preferences::{SettingsPage, button, row, segment, settings_group},
+    preferences::{SettingsPage, button, row, settings_group},
+    segmented::Segmented,
 };
 use crate::{rex::endpoint::Endpoint, settings::TerminalAnchor, ui::theme::Theme};
 use gpui::{
@@ -141,22 +142,23 @@ impl Workspace {
                 theme,
             )
             .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .gap(px(2.))
-                    .p(px(2.))
-                    .rounded(theme.radius())
-                    .bg(theme.overlay(0.06))
-                    .child(segment("rex-on-path", "On PATH", !custom, theme).on_click(
+                Segmented::new("rex-location", self.settings.interface.animation, theme)
+                    .option(
+                        "On PATH",
+                        !custom,
                         cx.listener(|ws, _, _, cx| ws.choose_rex(None, cx)),
-                    ))
-                    .child(segment("rex-custom", "Custom", custom, theme).on_click(
+                    )
+                    .option(
+                        "Custom",
+                        custom,
                         cx.listener(|ws, _, _, cx| {
-                            let text = ws.rex_field_text(cx);
-                            ws.choose_rex(Some(text.unwrap_or_else(|| format!("{}/src/rex", std::env::var("HOME").unwrap_or_default())).into()), cx)
+                            let text = ws.rex_field_text(cx).unwrap_or_else(|| {
+                                let home = std::env::var("HOME").unwrap_or_default();
+                                format!("{home}/src/rex")
+                            });
+                            ws.choose_rex(Some(text.into()), cx)
                         }),
-                    )),
+                    ),
             )
             .into_any_element(),
         );

@@ -1,6 +1,10 @@
 //! The settings page: rexia's preferences by section, applied and saved as they change.
 //! Colors, corners, borders and fonts aren't here: they follow Noctalia.
-use super::{Workspace, overlay::Overlay};
+use super::{
+    Workspace,
+    overlay::Overlay,
+    segmented::{Segmented, segment},
+};
 use crate::settings::{
     AnimationStyle, AppLinks, SelectionColor, SidebarGesture, SidebarTextSize, TabIconColor,
 };
@@ -278,32 +282,6 @@ pub(super) fn settings_group(
                 .child(div().flex().flex_col().mb(px(-1.)).children(rows)),
         )
         .into_any_element()
-}
-
-/// One option of a segmented control: the chosen one is raised, not filled with the accent.
-pub(super) fn segment(
-    id: impl Into<SharedString>,
-    label: &str,
-    chosen: bool,
-    theme: &Theme,
-) -> Stateful<Div> {
-    div()
-        .id(gpui::ElementId::Name(id.into()))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .h(px(24.))
-        .px(px(10.))
-        .rounded(theme.radius_small())
-        .text_size(px(12.5))
-        .cursor_pointer()
-        .when(chosen, |d| d.bg(theme.overlay(0.14)).text_color(theme.text))
-        .when(!chosen, |d| {
-            d.text_color(theme.text_muted)
-                .hover(|d| d.bg(theme.overlay(0.06)).text_color(theme.text))
-        })
-        .child(label.to_owned())
 }
 
 /// A setting drawn as a slider: where it sits, as a fraction of the track, and how a
@@ -936,7 +914,6 @@ impl Workspace {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn choice_row<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
@@ -951,20 +928,20 @@ impl Workspace {
         // A few short options sit side by side; more become a menu, as in Rex.
         let label_length: usize = options.iter().map(|(_, label)| label.len()).sum();
         let control = if options.len() <= 3 && label_length <= 24 {
-            let buttons = options.iter().enumerate().map(|(index, (value, label))| {
-                let value = *value;
-                segment(format!("{id}-{index}"), label, value == current, theme).on_click(
-                    cx.listener(move |ws, _, _, cx| ws.update_settings(|s| set(s, value), cx)),
+            options
+                .iter()
+                .fold(
+                    Segmented::new(id, self.settings.interface.animation, theme),
+                    |control, &(value, label)| {
+                        control.option(
+                            label,
+                            value == current,
+                            cx.listener(move |ws, _, _, cx| {
+                                ws.update_settings(|s| set(s, value), cx)
+                            }),
+                        )
+                    },
                 )
-            });
-            div()
-                .flex()
-                .flex_none()
-                .gap(px(2.))
-                .p(px(2.))
-                .rounded(theme.radius())
-                .bg(theme.overlay(0.06))
-                .children(buttons)
                 .into_any_element()
         } else {
             let options: Vec<_> = options
@@ -2330,11 +2307,16 @@ impl Workspace {
         if keep {
             named.push((SelectionColor::Keep, "Keep program colors"));
         }
-        let buttons = named.into_iter().map(|(value, label)| {
-            segment(format!("{id}-{label}"), label, value == current, theme).on_click(
-                cx.listener(move |ws, _, _, cx| ws.update_settings(|s| set(s, value), cx)),
-            )
-        });
+        let named = named.into_iter().fold(
+            Segmented::new(id, self.settings.interface.animation, theme),
+            |control, (value, label)| {
+                control.option(
+                    label,
+                    value == current,
+                    cx.listener(move |ws, _, _, cx| ws.update_settings(|s| set(s, value), cx)),
+                )
+            },
+        );
         let swatches = (0..16u8).map(|index| {
             let chosen = current == SelectionColor::Palette(index);
             div()
@@ -2359,7 +2341,7 @@ impl Workspace {
                     .flex_none()
                     .items_end()
                     .gap(px(6.))
-                    .child(div().flex().gap(px(4.)).children(buttons))
+                    .child(named)
                     .child(div().grid().grid_cols(8).gap(px(3.)).children(swatches)),
             )
             .into_any_element()
@@ -2372,13 +2354,18 @@ impl Workspace {
             (HighlightColor::Accent, "Accent"),
             (HighlightColor::Text, "Text"),
         ];
-        let buttons = named.into_iter().map(|(value, label)| {
-            segment(format!("highlight-{label}"), label, value == current, theme).on_click(
-                cx.listener(move |ws, _, _, cx| {
-                    ws.update_settings(|s| s.interface.highlight_color = value, cx)
-                }),
-            )
-        });
+        let named = named.into_iter().fold(
+            Segmented::new("highlight-color", self.settings.interface.animation, theme),
+            |control, (value, label)| {
+                control.option(
+                    label,
+                    value == current,
+                    cx.listener(move |ws, _, _, cx| {
+                        ws.update_settings(|s| s.interface.highlight_color = value, cx)
+                    }),
+                )
+            },
+        );
         let swatches = (0..16u8).map(|index| {
             let chosen = current == HighlightColor::Palette(index);
             div()
@@ -2406,7 +2393,7 @@ impl Workspace {
                     .flex_none()
                     .items_end()
                     .gap(px(6.))
-                    .child(div().flex().gap(px(4.)).children(buttons))
+                    .child(named)
                     .child(div().grid().grid_cols(8).gap(px(3.)).children(swatches)),
             )
             .into_any_element()

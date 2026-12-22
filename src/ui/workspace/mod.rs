@@ -31,6 +31,7 @@ pub mod quick_look;
 pub mod remote;
 mod reveal;
 mod script_prompt;
+mod segmented;
 pub mod server_status;
 pub mod sessions;
 pub mod settings_search;

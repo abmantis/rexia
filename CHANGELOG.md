@@ -7,8 +7,15 @@ and Rexia adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- In Settings, the highlight behind the chosen option slides to a new choice, at the
+  speed of Interface › Animation. The color settings' named choices sit on a track
+  like the rest.
+
 ### Fixed
 
+- The highlight behind a chosen option in Settings follows the curve of its track.
 - Terminal backgrounds no longer poke out past a pane's rounded corners when its
   padding is narrower than the corner.
 - The mouse wheel scrolls the strips of theme cards in Settings › Themes. At either
